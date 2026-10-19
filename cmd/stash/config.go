@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/msjurset/gostash/internal/config"
+	"github.com/msjurset/gostash/internal/credentials"
 	"github.com/spf13/cobra"
 )
 
@@ -80,6 +81,7 @@ var configSetCmd = &cobra.Command{
 		"  paid_tier_enabled            (true/false)\n" +
 		"  paid_credential              (string/op:// reference)\n" +
 		"  paid_approval_duration_hours (number)\n" +
+		"  failover_policy              (always_allow | prompt | never_allow)\n" +
 		"  max_video_duration_minutes   (number)\n\n" +
 		"Per-operation overrides (operations.<op>.<field>):\n" +
 		"  operations.<op>.primary_model\n" +
@@ -162,12 +164,38 @@ func runConfigSet(cmd *cobra.Command, args []string) error {
 			c.PaidTierEnabled = (strings.ToLower(val) == "true" || val == "1")
 		case "paid_credential":
 			c.PaidCredential = val
+			if credentials.IsOpRef(val) {
+				if _, err := credentials.ResolveAndCache(credentials.KeyGeminiPaidAPIKey, val); err != nil {
+					fmt.Fprintf(cmd.ErrOrStderr(), "warning: caching paid key in keychain failed: %v\n", err)
+				}
+			} else if val != "" {
+				_ = credentials.Store(credentials.KeyGeminiPaidAPIKey, val)
+			}
+		case "gemini_op_ref":
+			c.GeminiOpRef = val
+			if credentials.IsOpRef(val) {
+				if _, err := credentials.ResolveAndCache(credentials.KeyGeminiAPIKey, val); err != nil {
+					fmt.Fprintf(cmd.ErrOrStderr(), "warning: caching primary key in keychain failed: %v\n", err)
+				}
+			}
 		case "paid_approval_duration_hours":
 			var h int
 			if _, err := fmt.Sscanf(val, "%d", &h); err != nil {
 				return fmt.Errorf("invalid int value for paid_approval_duration_hours: %q", val)
 			}
 			c.PaidApprovalDurationHours = h
+		case "failover_policy":
+			norm := strings.ToLower(val)
+			switch norm {
+			case "always_allow", "alwaysallow":
+				c.FailoverPolicy = "always_allow"
+			case "never_allow", "neverallow":
+				c.FailoverPolicy = "never_allow"
+			case "prompt":
+				c.FailoverPolicy = "prompt"
+			default:
+				return fmt.Errorf("invalid failover_policy: %q (expected always_allow | prompt | never_allow)", val)
+			}
 		case "max_video_duration_minutes":
 			var m int
 			if _, err := fmt.Sscanf(val, "%d", &m); err != nil {

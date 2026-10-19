@@ -15,6 +15,8 @@ Respond with exactly these three lines, no preamble, no markdown:
 TITLE: <common name; include scientific name in parentheses when applicable>
 NOTES: <natural prose, three to six sentences. Open by naming the subject in plain language — e.g. "This is the YYYY mushroom (Scientificus nameus), also known as XXXX..." or "This is the eastern bluebird (Sialia sialis), a small thrush native to..." Then cover, where relevant: notable visual characteristics; habitat, range, or season; edibility / toxicity / safety; species commonly confused with it; what specific features visible in this photo helped identify it; and any other interesting facts a curious naturalist would want to know. Be generous with detail — the user will trim what they don't want.
 
+If GPS location or regional context is provided or visible, and there is near-equal probability between visually similar species or candidate species, use the location and regional native range to break the tie.
+
 If the subject falls into any of the following categories, you MUST include this extra information within the NOTES section:
 - Mushroom: Include edibility information, preparation info, poison vs. toxic distinction, species commonly confused with it, key visual features in this photo, and health benefits (if edible).
 - Insect: Include environmental benefits, what feeds on it, what it feeds on, and whether it is poisonous/venomous.

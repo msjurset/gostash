@@ -42,6 +42,7 @@ type Config struct {
 	PaidTierEnabled         bool                       `toml:"paid_tier_enabled" json:"paid_tier_enabled"`
 	PaidCredential          string                     `toml:"paid_credential" json:"-"`
 	PaidApprovalDurationHours int                      `toml:"paid_approval_duration_hours" json:"paid_approval_duration_hours"`
+	FailoverPolicy          string                     `toml:"failover_policy,omitempty" json:"failover_policy,omitempty"`
 }
 
 // Exclusion redacts the URL field on items captured from matching

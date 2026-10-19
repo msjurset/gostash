@@ -3,8 +3,10 @@ package store
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 
+	"github.com/msjurset/gostash/internal/config"
 	"github.com/msjurset/gostash/internal/model"
 )
 
@@ -21,6 +23,15 @@ func (s *SQLiteStore) ApproveFailover(ctx context.Context, operation string, exp
 }
 
 func (s *SQLiteStore) IsFailoverApproved(ctx context.Context, operation string) (bool, error) {
+	cfg := config.Get()
+	policy := strings.ToLower(strings.TrimSpace(cfg.FailoverPolicy))
+	switch policy {
+	case "always_allow", "alwaysallow":
+		return true, nil
+	case "never_allow", "neverallow":
+		return false, nil
+	}
+
 	q := `SELECT expires_at FROM ai_failover_approvals WHERE operation = ?`
 	var expiresAt time.Time
 	err := s.db.QueryRowContext(ctx, q, operation).Scan(&expiresAt)
@@ -31,6 +42,16 @@ func (s *SQLiteStore) IsFailoverApproved(ctx context.Context, operation string) 
 		return false, err
 	}
 	return time.Now().UTC().Before(expiresAt), nil
+}
+
+func (s *SQLiteStore) RevokeFailover(ctx context.Context, operation string) error {
+	var err error
+	if operation == "" || operation == "all" {
+		_, err = s.db.ExecContext(ctx, `DELETE FROM ai_failover_approvals`)
+	} else {
+		_, err = s.db.ExecContext(ctx, `DELETE FROM ai_failover_approvals WHERE operation = ?`, operation)
+	}
+	return err
 }
 
 func (s *SQLiteStore) RegisterUsageLogs(ctx context.Context, logs []model.UsageLog) ([]model.UsageLog, error) {

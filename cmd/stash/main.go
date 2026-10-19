@@ -44,19 +44,34 @@ func main() {
 			fmt.Fprintf(os.Stderr, "\n[Quota Exhausted] Your free tier quota is depleted.\n")
 			fmt.Fprintf(os.Stderr, "You have a paid API key configured. Do you want to use it for the %q operation?\n", failoverErr.Operation)
 			fmt.Fprintf(os.Stderr, "This approval will last for %d hours for this operation.\n", dur)
-			fmt.Fprintf(os.Stderr, "Proceed? [y/N]: ")
+			fmt.Fprintf(os.Stderr, "Proceed? [y/N/year/always]: ")
 
 			reader := bufio.NewReader(os.Stdin)
 			ans, _ := reader.ReadString('\n')
 			ans = strings.TrimSpace(strings.ToLower(ans))
 
-			if ans == "y" || ans == "yes" {
+			if ans == "always" || ans == "a" {
+				cfg := config.Get()
+				cfg.FailoverPolicy = "always_allow"
+				_ = config.Save(cfg)
+				config.Reload()
+				fmt.Fprintf(os.Stderr, "Approved always. Set failover_policy = 'always_allow'. Resuming operation...\n\n")
+				continue // Re-run the command
+			}
+
+			if ans == "year" || ans == "1y" || ans == "y" || ans == "yes" {
 				st, storeErr := openStore()
 				if storeErr == nil {
-					expires := time.Now().UTC().Add(time.Duration(dur) * time.Hour)
+					hours := dur
+					durLabel := fmt.Sprintf("%d hours", dur)
+					if ans == "year" || ans == "1y" {
+						hours = 8760
+						durLabel = "1 year"
+					}
+					expires := time.Now().UTC().Add(time.Duration(hours) * time.Hour)
 					_ = st.ApproveFailover(context.Background(), failoverErr.Operation, expires)
 					st.Close()
-					fmt.Fprintf(os.Stderr, "Approved. Resuming operation...\n\n")
+					fmt.Fprintf(os.Stderr, "Approved for %s. Resuming operation...\n\n", durLabel)
 					continue // Re-run the command
 				} else {
 					fmt.Fprintf(os.Stderr, "Error opening store to save approval: %v\n", storeErr)

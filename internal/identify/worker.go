@@ -140,6 +140,8 @@ type Worker struct {
 	lastRejectedKey          string
 	lastKeyLogged            bool
 	lastBudgetExceededLogged bool
+	failoverPausedUntil      time.Time
+	quotaPausedUntil         time.Time
 }
 
 // New constructs a worker. Caller owns the lifetimes of store /
@@ -197,6 +199,35 @@ func (w *Worker) tick(ctx context.Context) {
 			w.lastBudgetExceededLogged = false
 		}
 	}
+
+	w.mu.Lock()
+	now := time.Now()
+	failoverPaused := now.Before(w.failoverPausedUntil)
+	quotaPaused := now.Before(w.quotaPausedUntil)
+	w.mu.Unlock()
+
+	if failoverPaused {
+		if approved, _ := w.store.IsFailoverApproved(ctx, "identify"); approved {
+			w.mu.Lock()
+			w.failoverPausedUntil = time.Time{}
+			w.mu.Unlock()
+			w.opts.Logger.Printf("[identify] paid failover approved — worker resuming identify queue")
+		} else {
+			return
+		}
+	}
+
+	if quotaPaused {
+		cfg := config.Get()
+		if cfg.PaidTierEnabled && credentials.ResolvePaidKey(cfg.PaidCredential) != "" {
+			w.mu.Lock()
+			w.quotaPausedUntil = time.Time{}
+			w.mu.Unlock()
+		} else {
+			return
+		}
+	}
+
 	key, err := credentials.Load(credentials.KeyGeminiAPIKey)
 	if err != nil {
 		w.opts.Logger.Printf("[identify] keychain load error: %v", err)
@@ -257,6 +288,23 @@ func (w *Worker) tick(ctx context.Context) {
 					"Worker paused — run `stash auth refresh-gemini` to recover.", perr)
 				return // stop the rest of this tick's batch
 			}
+			var failoverErr *gemini.ErrFailoverApprovalRequired
+			if errors.As(perr, &failoverErr) {
+				w.opts.Logger.Printf("[identify] free tier quota exhausted; paid failover approval required for %q. "+
+					"Run `stash auth approve-failover %s` or set failover_policy = 'always_allow' in config to resume.",
+					failoverErr.Operation, failoverErr.Operation)
+				w.mu.Lock()
+				w.failoverPausedUntil = time.Now().Add(5 * time.Minute)
+				w.mu.Unlock()
+				return // stop the rest of this tick's batch without bumping retry counter
+			}
+			if gemini.IsQuotaErr(perr) {
+				w.opts.Logger.Printf("[identify] free tier quota exhausted (%v). Worker idling 15 minutes or until midnight UTC quota reset.", perr)
+				w.mu.Lock()
+				w.quotaPausedUntil = time.Now().Add(15 * time.Minute)
+				w.mu.Unlock()
+				return // stop the rest of this tick's batch without bumping retry counter
+			}
 			
 			// Both transient and permanent errors consume an attempt.
 			// This prevents a model-level 503 loop from burning infinitely.
@@ -311,6 +359,9 @@ func (w *Worker) processOne(ctx context.Context, item *model.Item, key string) e
 	defer cancel()
 
 	prompt := selectPrompt(media)
+	if item.Location != nil && (item.Location.Lat != 0 || item.Location.Lon != 0) {
+		prompt += fmt.Sprintf("\n\nLocation context: GPS coordinates (%.5f, %.5f)", item.Location.Lat, item.Location.Lon)
+	}
 
 	result, err := w.gem.Identify(callCtx, key, media, prompt)
 

@@ -113,7 +113,14 @@ func init() {
 				if err != nil {
 					return err
 				}
+				st, _ := openStore()
+				if st != nil {
+					defer st.Close()
+				}
 				gClient := gemini.New()
+				cfg := config.Get()
+				paidKey := credentials.ResolvePaidKey(cfg.PaidCredential)
+				gClient.WithFailover(paidKey, st, "transform")
 				var res gemini.QueryResult
 				switch k {
 				case "fix":
@@ -201,6 +208,9 @@ func runEdit(cmd *cobra.Command, args []string) error {
 		}
 
 		gClient := gemini.New()
+		cfg := config.Get()
+		paidKey := credentials.ResolvePaidKey(cfg.PaidCredential)
+		gClient.WithFailover(paidKey, s, "edit")
 		var b strings.Builder
 		b.WriteString(fmt.Sprintf("Title: %s\n", item.Title))
 		if item.URL != "" {

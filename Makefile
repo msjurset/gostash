@@ -61,7 +61,7 @@ deploy: build install-manpage install-completion install-chrome-host
 	@# `stash auth set-gemini op://…`; first-time setup still
 	@# requires the user to run that interactively.
 	@if ~/.local/bin/$(BINARY) auth show-gemini 2>/dev/null | grep -q "cached"; then \
-		echo ">>> Refreshing Gemini key from saved op:// reference (TouchID may prompt)…"; \
+		echo ">>> Refreshing Gemini keys from saved op:// references (TouchID may prompt)…"; \
 		~/.local/bin/$(BINARY) auth refresh-gemini || \
 			echo "    refresh-gemini failed — daemon will idle until you run it manually."; \
 	else \

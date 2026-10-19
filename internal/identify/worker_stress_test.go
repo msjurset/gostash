@@ -353,6 +353,98 @@ func TestWorkerFailClosedDurationCheck(t *testing.T) {
 	}
 }
 
+func TestWorkerFailoverApprovalRequiredDoesNotExhaustRetries(t *testing.T) {
+	setupMockKeyChainAndFFprobe(t)
+
+	db, err := store.NewSQLite(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+
+	filesDir := t.TempDir()
+	fstore := filestore.New(filesDir)
+
+	item := model.Item{
+		ID:        "item-img-failover",
+		Type:      model.TypeImage,
+		MimeType:  "image/jpeg",
+		CreatedAt: time.Now(),
+	}
+	blobData := []byte("image bytes")
+	hash, _, err := fstore.Save(bytes.NewReader(blobData))
+	if err != nil {
+		t.Fatal(err)
+	}
+	item.ContentHash = hash
+
+	if err := db.CreateItem(context.Background(), &item); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.AddTag(context.Background(), "item-img-failover", Tag); err != nil {
+		t.Fatal(err)
+	}
+
+	// Mock Gemini returning 429 quota exhaustion so failover is triggered
+	gemClient := gemini.New()
+	gemClient.HTTP = &http.Client{
+		Transport: &mockTransport{
+			roundTrip: func(req *http.Request) (*http.Response, error) {
+				return &http.Response{
+					StatusCode: http.StatusTooManyRequests,
+					Body: io.NopCloser(bytes.NewBufferString(`{
+						"error": {
+							"code": 429,
+							"message": "Resource has been exhausted (e.g. check quota).",
+							"status": "RESOURCE_EXHAUSTED"
+						}
+					}`)),
+				}, nil
+			},
+		},
+	}
+
+	cfg := config.Get()
+	origPaidCred := cfg.PaidCredential
+	origPolicy := cfg.FailoverPolicy
+	defer func() {
+		cfg.PaidCredential = origPaidCred
+		cfg.FailoverPolicy = origPolicy
+		_ = config.Save(cfg)
+	}()
+
+	cfg.PaidCredential = "fake-paid-key"
+	cfg.FailoverPolicy = "prompt" // requires approval, none granted
+	_ = config.Save(cfg)
+	config.Reload()
+
+	opts := Options{
+		PollInterval: 1 * time.Second,
+		MaxAttempts:  2,
+		Logger:       log.New(os.Stdout, "", 0),
+	}
+
+	w := New(db, fstore, gemClient, opts)
+
+	// Run tick 1
+	w.tick(context.Background())
+
+	// Run tick 2
+	w.tick(context.Background())
+
+	// Item should NOT be untagged from needs-identify and should NOT have identify-failed
+	dbItem, err := db.GetItem(context.Background(), "item-img-failover")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !dbItem.HasTag(Tag) {
+		t.Errorf("expected needs-identify tag to be preserved when failover approval is required")
+	}
+	if dbItem.HasTag("identify-failed") {
+		t.Errorf("item should NOT be marked identify-failed on failover approval requirement")
+	}
+}
+
 // TestWorkerDurationCheckResourceCleanup verifies that temp files created during
 // duration check are cleaned up even on errors or when check runs successfully.
 func TestWorkerDurationCheckResourceCleanup(t *testing.T) {

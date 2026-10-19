@@ -4,6 +4,7 @@ package embed
 
 import (
 	"context"
+	"errors"
 	"log"
 	"strings"
 	"sync"
@@ -121,6 +122,11 @@ func (w *Worker) tick(ctx context.Context) {
 		w.opts.Logger.Printf("[embed] keychain load error: %v", err)
 		return
 	}
+
+	cfg := config.Get()
+	paidKey := credentials.ResolvePaidKey(cfg.PaidCredential)
+	w.gem.WithFailover(paidKey, w.store, "embed")
+
 	if key == "" {
 		if w.lastKeyLogged {
 			w.opts.Logger.Printf("[embed] no Gemini key cached — idling")
@@ -161,6 +167,16 @@ func (w *Worker) tick(ctx context.Context) {
 				w.lastRejectedKey = key
 				w.mu.Unlock()
 				w.opts.Logger.Printf("[embed] Gemini rejected key (%v). Worker paused.", err)
+				return
+			}
+
+			var failoverErr *gemini.ErrFailoverApprovalRequired
+			if errors.As(err, &failoverErr) {
+				w.opts.Logger.Printf("[embed] free tier quota exhausted; paid failover required for %q. Worker pausing.", failoverErr.Operation)
+				return
+			}
+			if gemini.IsQuotaErr(err) {
+				w.opts.Logger.Printf("[embed] free tier quota exhausted (%v). Worker pausing.", err)
 				return
 			}
 

@@ -142,6 +142,10 @@ func runSearch(cmd *cobra.Command, args []string) error {
 		}
 
 		client := gemini.New()
+		cfg := config.Get()
+		paidKey := credentials.ResolvePaidKey(cfg.PaidCredential)
+		client.WithFailover(paidKey, s, "search")
+
 		res, err := client.EmbedContent(ctx, key, filter.Query)
 		if err != nil {
 			return fmt.Errorf("embedding query: %w", err)
@@ -268,6 +272,10 @@ func runSearchRun(cmd *cobra.Command, args []string) error {
 		key, err := credentials.Load(credentials.KeyGeminiAPIKey)
 		if err == nil && key != "" {
 			client := gemini.New()
+			cfg := config.Get()
+			paidKey := credentials.ResolvePaidKey(cfg.PaidCredential)
+			client.WithFailover(paidKey, s, "search")
+
 			res, err := client.EmbedContent(ctx, key, filter.Query)
 			if err == nil {
 				// Record usage

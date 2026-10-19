@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/msjurset/gostash/internal/config"
+	"github.com/msjurset/gostash/internal/credentials"
 	"github.com/msjurset/gostash/internal/embed"
 	"github.com/msjurset/gostash/internal/gemini"
 	"github.com/msjurset/gostash/internal/identify"
@@ -187,6 +188,9 @@ func runServe(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintf(cmd.OutOrStdout(), "stash serve listening on %s (paired token at %s)\n",
 			addr, server.TokenPath(stashDir))
 	}
+
+	// Prime and log status for Gemini credentials (free tier + paid failover).
+	primeDaemonCredentials(cmd.OutOrStdout())
 
 	// Graceful shutdown coordination. SIGINT/SIGTERM cancels ctx;
 	// background workers (identify worker, etc.) observe the
@@ -688,5 +692,51 @@ func humanDurationShort(secs int64) string {
 		return fmt.Sprintf("%dh %dm", hours, mins)
 	default:
 		return fmt.Sprintf("%dm", mins)
+	}
+}
+
+// primeDaemonCredentials checks both primary and paid-tier Gemini keys in the
+// system keychain at daemon startup. If a key is missing from the keychain but
+// an op:// reference is configured, it attempts resolution from 1Password so
+// that both keys are authorized and cached.
+func primeDaemonCredentials(w io.Writer) {
+	cfg := config.Get()
+
+	// 1. Primary Gemini key
+	key, err := credentials.Load(credentials.KeyGeminiAPIKey)
+	if err == nil && key == "" && cfg.GeminiOpRef != "" && credentials.IsOpRef(cfg.GeminiOpRef) {
+		key, err = credentials.ResolveAndCache(credentials.KeyGeminiAPIKey, cfg.GeminiOpRef)
+	}
+	if key != "" {
+		tail := ""
+		if len(key) >= 4 {
+			tail = key[len(key)-4:]
+		}
+		fmt.Fprintf(w, "Gemini primary key: ready (keychain cached, ends …%s)\n", tail)
+	} else if err != nil {
+		fmt.Fprintf(w, "Gemini primary key: warning loading from keychain/1Password: %v\n", err)
+	} else {
+		fmt.Fprintln(w, "Gemini primary key: not configured (identify worker will idle until cached)")
+	}
+
+	// 2. Paid failover key
+	if cfg.PaidTierEnabled {
+		paidKey, pErr := credentials.Load(credentials.KeyGeminiPaidAPIKey)
+		if pErr == nil && paidKey == "" && cfg.PaidCredential != "" && credentials.IsOpRef(cfg.PaidCredential) {
+			paidKey, pErr = credentials.ResolveAndCache(credentials.KeyGeminiPaidAPIKey, cfg.PaidCredential)
+		}
+		if paidKey != "" {
+			tail := ""
+			if len(paidKey) >= 4 {
+				tail = paidKey[len(paidKey)-4:]
+			}
+			fmt.Fprintf(w, "Gemini paid key: ready (keychain cached, ends …%s, failover enabled)\n", tail)
+		} else if pErr != nil {
+			fmt.Fprintf(w, "Gemini paid key: warning loading from keychain/1Password: %v\n", pErr)
+		} else {
+			fmt.Fprintln(w, "Gemini paid key: not configured")
+		}
+	} else {
+		fmt.Fprintln(w, "Gemini paid key: failover disabled")
 	}
 }

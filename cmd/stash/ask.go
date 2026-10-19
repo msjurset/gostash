@@ -52,6 +52,10 @@ func runAsk(cmd *cobra.Command, args []string) error {
 	}
 
 	client := gemini.New()
+	cfg := config.Get()
+	paidKey := credentials.ResolvePaidKey(cfg.PaidCredential)
+	client.WithFailover(paidKey, s, "ask")
+
 	ledger := usage.New(config.Dir())
 
 	if !flagJSON {

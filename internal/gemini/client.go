@@ -31,7 +31,7 @@ import (
 // via Client.Model if a fallback chain needs to route some calls
 // to Pro etc.
 const (
-	DefaultModel   = "gemini-3.5-flash"
+	DefaultModel   = "gemini-4-hydrogen"
 	EmbeddingModel = "gemini-embedding-001"
 )
 
@@ -220,7 +220,7 @@ func (c *Client) EmbedContent(ctx context.Context, apiKey string, text string) (
 
 func (c *Client) executeGenerate(ctx context.Context, apiKey string, model string, buf []byte) (generateResponse, error) {
 	apiVersion := "v1"
-	if strings.Contains(model, "3.1") || strings.Contains(model, "3.5") || strings.Contains(model, "2.0") || strings.Contains(model, "2.5") {
+	if strings.Contains(model, "4-") || strings.Contains(model, "3.") || strings.Contains(model, "2.") {
 		apiVersion = "v1beta"
 	}
 	url := fmt.Sprintf(
@@ -258,8 +258,8 @@ func normalizeModelName(name string) string {
 	name = strings.TrimSpace(name)
 	name = strings.TrimPrefix(name, "models/")
 	switch name {
-	case "gemini-3.1-flash":
-		return "gemini-3.5-flash"
+	case "gemini-3.1-flash", "gemini-3.8-flash":
+		return "gemini-4-hydrogen"
 	case "gemini-3.1-pro":
 		return "gemini-3.1-pro-preview"
 	default:
@@ -336,12 +336,12 @@ func (c *Client) fallbackModels() []string {
 		}
 	}
 	
-	// Inject fallback chain for 2.5-pro and 2.5-flash models
+	// Inject fallback chain for 2.5/3.x/4.x models
 	var injected []string
 	for _, m := range models {
 		injected = append(injected, m)
-		if strings.Contains(m, "2.5-pro") || strings.Contains(m, "2.5-flash") {
-			injected = append(injected, "gemini-3.1-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash")
+		if strings.Contains(m, "2.5-pro") || strings.Contains(m, "2.5-flash") || strings.Contains(m, "3.") || strings.Contains(m, "4-") {
+			injected = append(injected, "gemini-4-hydrogen", "gemini-3.5-flash", "gemini-3.1-flash-lite", "gemini-2.5-flash-lite")
 		}
 	}
 	
@@ -414,9 +414,15 @@ func (c *Client) Identify(ctx context.Context, apiKey string, media []Media, pro
 			return IdentifyResult{}, ctx.Err()
 		}
 
-		// Inject generationConfig specifically for 3.1 models
+		// Inject generationConfig specifically for 3.1 and 4.x models
 		body := generateRequest{Contents: []content{{Parts: parts}}}
-		if strings.Contains(model, "3.1-pro") {
+		if strings.Contains(model, "gemini-4-hydrogen") {
+			body.GenerationConfig = &generationConfig{
+				ThinkingConfig: &thinkingConfig{
+					ThinkingLevel: "LOW",
+				},
+			}
+		} else if strings.Contains(model, "3.1-pro") || strings.Contains(model, "argon") || strings.Contains(model, "carbon") || strings.Contains(model, "neon") {
 			body.GenerationConfig = &generationConfig{
 				ThinkingConfig: &thinkingConfig{
 					ThinkingLevel: "MEDIUM",
@@ -450,7 +456,13 @@ func (c *Client) Identify(ctx context.Context, apiKey string, media []Media, pro
 							if err == nil && approved {
 								primaryModel := models[0]
 								body := generateRequest{Contents: []content{{Parts: parts}}}
-								if strings.Contains(primaryModel, "3.1-pro") {
+								if strings.Contains(primaryModel, "gemini-4-hydrogen") {
+									body.GenerationConfig = &generationConfig{
+										ThinkingConfig: &thinkingConfig{
+											ThinkingLevel: "LOW",
+										},
+									}
+								} else if strings.Contains(primaryModel, "3.1-pro") || strings.Contains(primaryModel, "argon") || strings.Contains(primaryModel, "carbon") || strings.Contains(primaryModel, "neon") {
 									body.GenerationConfig = &generationConfig{
 										ThinkingConfig: &thinkingConfig{
 											ThinkingLevel: "MEDIUM",
@@ -590,9 +602,15 @@ func (c *Client) Query(ctx context.Context, apiKey string, contextInfo string, m
 			return QueryResult{}, ctx.Err()
 		}
 
-		// Inject generationConfig specifically for 3.1 models
+		// Inject generationConfig specifically for 3.1 and 4.x models
 		body := generateRequest{Contents: []content{{Parts: parts}}}
-		if strings.Contains(model, "3.1-pro") {
+		if strings.Contains(model, "gemini-4-hydrogen") {
+			body.GenerationConfig = &generationConfig{
+				ThinkingConfig: &thinkingConfig{
+					ThinkingLevel: "LOW",
+				},
+			}
+		} else if strings.Contains(model, "3.1-pro") || strings.Contains(model, "argon") || strings.Contains(model, "carbon") || strings.Contains(model, "neon") {
 			body.GenerationConfig = &generationConfig{
 				ThinkingConfig: &thinkingConfig{
 					ThinkingLevel: "MEDIUM",
@@ -625,7 +643,13 @@ func (c *Client) Query(ctx context.Context, apiKey string, contextInfo string, m
 							if err == nil && approved {
 								primaryModel := models[0]
 								body := generateRequest{Contents: []content{{Parts: parts}}}
-								if strings.Contains(primaryModel, "3.1-pro") {
+								if strings.Contains(primaryModel, "gemini-4-hydrogen") {
+									body.GenerationConfig = &generationConfig{
+										ThinkingConfig: &thinkingConfig{
+											ThinkingLevel: "LOW",
+										},
+									}
+								} else if strings.Contains(primaryModel, "3.1-pro") || strings.Contains(primaryModel, "argon") || strings.Contains(primaryModel, "carbon") || strings.Contains(primaryModel, "neon") {
 									body.GenerationConfig = &generationConfig{
 										ThinkingConfig: &thinkingConfig{
 											ThinkingLevel: "MEDIUM",

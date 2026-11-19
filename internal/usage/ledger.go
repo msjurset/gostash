@@ -233,15 +233,23 @@ type PricingCatalog struct {
 }
 
 const defaultPricingJSON = `{
-  "default_model": "gemini-2.5-flash",
+  "default_model": "gemini-4-hydrogen",
   "models": {
-    "gemini-2.5-flash":      { "input_per_million": 0.30, "output_per_million": 2.50 },
-    "gemini-2.5-flash-lite": { "input_per_million": 0.10, "output_per_million": 0.40 },
-    "gemini-2.5-pro":        { "input_per_million": 1.25, "output_per_million": 10.00 },
+    "gemini-4-hydrogen":     { "input_per_million": 0.75, "output_per_million": 3.75 },
+    "gemini-4-argon":        { "input_per_million": 2.00, "output_per_million": 12.00 },
+    "gemini-4-carbon":       { "input_per_million": 2.00, "output_per_million": 12.00 },
+    "gemini-4-neon":         { "input_per_million": 2.00, "output_per_million": 12.00 },
+    "gemini-3.8-flash":      { "input_per_million": 0.75, "output_per_million": 3.75 },
+    "gemini-3.5-flash":      { "input_per_million": 0.30, "output_per_million": 2.50 },
+    "gemini-3.5-flash-lite": { "input_per_million": 0.25, "output_per_million": 1.50 },
+    "gemini-3.1-flash":      { "input_per_million": 0.30, "output_per_million": 2.50 },
+    "gemini-3.1-flash-lite": { "input_per_million": 0.10, "output_per_million": 0.40 },
+    "gemini-3.1-pro":        { "input_per_million": 1.25, "output_per_million": 10.00 },
     "gemini-3-flash":        { "input_per_million": 0.50, "output_per_million": 3.00 },
     "gemini-3-pro":          { "input_per_million": 2.00, "output_per_million": 12.00 },
-    "gemini-3.1-flash":      { "input_per_million": 0.30, "output_per_million": 2.50 },
-    "gemini-3.1-pro":        { "input_per_million": 1.25, "output_per_million": 10.00 }
+    "gemini-2.5-flash":      { "input_per_million": 0.30, "output_per_million": 2.50 },
+    "gemini-2.5-flash-lite": { "input_per_million": 0.10, "output_per_million": 0.40 },
+    "gemini-2.5-pro":        { "input_per_million": 1.25, "output_per_million": 10.00 }
   }
 }
 `

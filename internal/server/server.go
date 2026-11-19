@@ -59,6 +59,11 @@ func (s *Server) Handler() http.Handler {
 	// anything secret on this mux.
 	publicMux := http.NewServeMux()
 	publicMux.HandleFunc("GET /healthz", s.handleHealth)
+	publicMux.HandleFunc("GET /handoff/{token}", s.handleHandoffReader)
+	publicMux.HandleFunc("GET /handoff/{token}/blob", s.handleHandoffBlob)
+	publicMux.HandleFunc("POST /api/v1/handoff", s.handleCreateHandoff)
+	publicMux.HandleFunc("GET /api/v1/handoff/pending", s.handleGetPendingHandoff)
+	publicMux.HandleFunc("POST /api/v1/handoff/{id}/ack", s.handleAckHandoff)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /capture", s.handleCapture)
@@ -69,6 +74,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /items/{id}/tags", s.handleAddTags)
 	mux.HandleFunc("DELETE /items/{id}/tags/{tag}", s.handleRemoveTag)
 	mux.HandleFunc("PATCH /items/{id}", s.handlePatchItem)
+	mux.HandleFunc("PATCH /api/v1/items/{id}", s.handlePatchItem)
+	mux.HandleFunc("GET /api/v1/items/{id}", s.handleGetItem)
+	mux.HandleFunc("GET /api/v1/items", s.handleListItems)
 	mux.HandleFunc("DELETE /items/{id}", s.handleDeleteItem)
 	mux.HandleFunc("GET /search", s.handleSearch)
 	mux.HandleFunc("GET /tags", s.handleListTags)
@@ -103,6 +111,9 @@ func (s *Server) Handler() http.Handler {
 	// the catch-all on the protected mux.
 	root := http.NewServeMux()
 	root.Handle("/healthz", publicMux)
+	root.Handle("/handoff/", publicMux)
+	root.Handle("/api/v1/handoff", publicMux)
+	root.Handle("/api/v1/handoff/", publicMux)
 	root.Handle("/", requireBearer(s.Token, mux))
 
 	// Wrap everything in a logger so we can see what the phone is hitting
@@ -134,7 +145,7 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 // POST /capture
 //
 // Two body shapes:
-//   - application/json     — { url|text, title?, notes?, tags?, collection? }
+//   - application/json     — { url|text, title?, notes?, tags?, collection?, metadata? }
 //   - multipart/form-data  — `file` (image / arbitrary binary) plus the
 //                            same metadata fields as form values.
 //
@@ -149,14 +160,51 @@ func (s *Server) handleCapture(w http.ResponseWriter, r *http.Request) {
 }
 
 type captureJSONBody struct {
-	URL        string   `json:"url,omitempty"`
-	Text       string   `json:"text,omitempty"`
-	Title      string   `json:"title,omitempty"`
-	Notes      string   `json:"notes,omitempty"`
-	Caption    string   `json:"caption,omitempty"`
-	Tags       []string `json:"tags,omitempty"`
-	Collection string   `json:"collection,omitempty"`
-	Language   string   `json:"language,omitempty"`
+	URL        string         `json:"url,omitempty"`
+	Text       string         `json:"text,omitempty"`
+	Title      string         `json:"title,omitempty"`
+	Notes      string         `json:"notes,omitempty"`
+	Caption    string         `json:"caption,omitempty"`
+	Tags       []string       `json:"tags,omitempty"`
+	Collection string         `json:"collection,omitempty"`
+	Language   string         `json:"language,omitempty"`
+	Metadata   map[string]any `json:"metadata,omitempty"`
+}
+
+func mergeMetadataJSON(existing json.RawMessage, incoming map[string]any) json.RawMessage {
+	if len(incoming) == 0 {
+		if len(existing) == 0 {
+			return json.RawMessage("{}")
+		}
+		return existing
+	}
+	m := make(map[string]any)
+	if len(existing) > 0 {
+		_ = json.Unmarshal(existing, &m)
+	}
+	var prevCookHistory any
+	if oldRec, ok := m["recipe"].(map[string]any); ok {
+		prevCookHistory = oldRec["cookHistory"]
+	}
+	for k, v := range incoming {
+		if v == nil {
+			delete(m, k)
+		} else {
+			m[k] = v
+		}
+	}
+	if prevCookHistory != nil {
+		if newRec, ok := m["recipe"].(map[string]any); ok {
+			if _, hasCookHistory := newRec["cookHistory"]; !hasCookHistory {
+				newRec["cookHistory"] = prevCookHistory
+			}
+		}
+	}
+	data, err := json.Marshal(m)
+	if err != nil {
+		return existing
+	}
+	return json.RawMessage(data)
 }
 
 func (s *Server) handleCaptureJSON(w http.ResponseWriter, r *http.Request) {
@@ -170,6 +218,9 @@ func (s *Server) handleCaptureJSON(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	item := s.buildBaseItem(body.Title, body.Notes, body.Caption, body.Tags, body.Collection)
+	if len(body.Metadata) > 0 {
+		item.Metadata = mergeMetadataJSON(item.Metadata, body.Metadata)
+	}
 	switch {
 	case body.URL != "":
 		item.Type = model.TypeURL
@@ -433,16 +484,17 @@ func (s *Server) handleGetItem(w http.ResponseWriter, r *http.Request) {
 // list replaces the existing set; omitting the field leaves the
 // existing set alone.
 type patchItemBody struct {
-	Title         *string   `json:"title,omitempty"`
-	Notes         *string   `json:"notes,omitempty"`
-	Caption       *string   `json:"caption,omitempty"`
-	URL           *string   `json:"url,omitempty"`
-	Tags          *[]string          `json:"tags,omitempty"`
-	Collection    *string            `json:"collection,omitempty"`
-	ExtractedText *string            `json:"extracted_text,omitempty"`
-	Archived      *bool              `json:"archived,omitempty"`
-	SpeakerMap    *map[string]string `json:"speaker_map,omitempty"`
+	Title         *string              `json:"title,omitempty"`
+	Notes         *string              `json:"notes,omitempty"`
+	Caption       *string              `json:"caption,omitempty"`
+	URL           *string              `json:"url,omitempty"`
+	Tags          *[]string            `json:"tags,omitempty"`
+	Collection    *string              `json:"collection,omitempty"`
+	ExtractedText *string              `json:"extracted_text,omitempty"`
+	Archived      *bool                `json:"archived,omitempty"`
+	SpeakerMap    *map[string]string   `json:"speaker_map,omitempty"`
 	ChatHistory   *[]model.ChatMessage `json:"chat_history,omitempty"`
+	Metadata      map[string]any       `json:"metadata,omitempty"`
 }
 
 // PATCH /items/{id} — partial update of an item's metadata.
@@ -490,6 +542,9 @@ func (s *Server) handlePatchItem(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.ChatHistory != nil {
 		item.ChatHistory = *body.ChatHistory
+	}
+	if body.Metadata != nil {
+		item.Metadata = mergeMetadataJSON(item.Metadata, body.Metadata)
 	}
 	if body.Tags != nil {
 		// Build []model.Tag from the supplied names. UpdateItem's
@@ -1111,17 +1166,23 @@ func truncateText(s string, max int) string {
 }
 
 const defaultPricingJSON = `{
-  "default_model": "gemini-3.1-flash",
+  "default_model": "gemini-4-hydrogen",
   "models": {
-    "gemini-2.5-flash":      { "input_per_million": 0.30, "output_per_million": 2.50 },
-    "gemini-2.5-flash-lite": { "input_per_million": 0.10, "output_per_million": 0.40 },
-    "gemini-2.5-pro":        { "input_per_million": 1.25, "output_per_million": 10.00 },
-    "gemini-3-flash":        { "input_per_million": 0.50, "output_per_million": 3.00 },
-    "gemini-3-pro":          { "input_per_million": 2.00, "output_per_million": 12.00 },
+    "gemini-4-hydrogen":     { "input_per_million": 0.75, "output_per_million": 3.75 },
+    "gemini-4-argon":        { "input_per_million": 2.00, "output_per_million": 12.00 },
+    "gemini-4-carbon":       { "input_per_million": 2.00, "output_per_million": 12.00 },
+    "gemini-4-neon":         { "input_per_million": 2.00, "output_per_million": 12.00 },
+    "gemini-3.8-flash":      { "input_per_million": 0.75, "output_per_million": 3.75 },
+    "gemini-3.5-flash":      { "input_per_million": 0.30, "output_per_million": 2.50 },
+    "gemini-3.5-flash-lite": { "input_per_million": 0.25, "output_per_million": 1.50 },
     "gemini-3.1-flash":      { "input_per_million": 0.30, "output_per_million": 2.50 },
     "gemini-3.1-flash-lite": { "input_per_million": 0.10, "output_per_million": 0.40 },
     "gemini-3.1-pro":        { "input_per_million": 1.25, "output_per_million": 10.00 },
-    "gemini-3.5-flash":      { "input_per_million": 0.30, "output_per_million": 2.50 }
+    "gemini-3-flash":        { "input_per_million": 0.50, "output_per_million": 3.00 },
+    "gemini-3-pro":          { "input_per_million": 2.00, "output_per_million": 12.00 },
+    "gemini-2.5-flash":      { "input_per_million": 0.30, "output_per_million": 2.50 },
+    "gemini-2.5-flash-lite": { "input_per_million": 0.10, "output_per_million": 0.40 },
+    "gemini-2.5-pro":        { "input_per_million": 1.25, "output_per_million": 10.00 }
   }
 }
 `

@@ -199,7 +199,7 @@ func ExtractOrLoadRecipe(item *Item, archivePath string) *RecipeData {
 // --- Deterministic HTML JSON-LD & Text Extractor ---
 
 var scriptLDJSONRe = regexp.MustCompile(`(?is)<script[^>]*type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>`)
-var stepPrefixRe = regexp.MustCompile(`(?i)^(?:step\s*\d+[\s:.\-]*|\d+[\s.\)\-]+)\s*`)
+var stepPrefixRe = regexp.MustCompile(`(?i)^(?:step\s*\d+[\s:.\-]*|\d+\s*[.\)\-:]\s*)\s*`)
 var isoDurationRe = regexp.MustCompile(`^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$`)
 
 // ExtractRecipeFromHTML extracts schema.org/Recipe JSON-LD from raw HTML.
@@ -608,8 +608,8 @@ var (
 	plainIngHeaderRe  = regexp.MustCompile(`(?i)^(?:#+\s*|\*\*|__)?(?:ingredients(?:\s*(?:\([^)]*\)|for\b[^:]*|-.*))?|what you(?:'ll)? need(?:\s*\([^)]*\))?|shopping list(?:\s*\([^)]*\))?)(?:\*\*|__)?\s*:?\s*$`)
 	plainInstHeaderRe = regexp.MustCompile(`(?i)^(?:#+\s*|\*\*|__)?(?:(?:quick|easy|simple|step-by-step)\s+)?(?:instructions|directions|method|preparation|steps|procedure|how to make(?:\s+[^:]*)?)(?:\s*\([^)]*\))?(?:\*\*|__)?\s*:?\s*$`)
 	plainStopHeaderRe = regexp.MustCompile(`(?i)^(?:#+\s*|\*\*|__)?(?:notes|recipe notes|chef'?s notes|nutrition(?:\s+facts|\s+info(?:rmation)?)?|serving ideas|serving suggestions|ways to serve|to serve|tips(?:\s*(?:and|&|/)\s*variations)?|variations|substitutions|storage|make[- ]ahead|close\s*/\s*call to action|call to action|video|comments|leave a (?:reply|comment)|did you make this)(?:\*\*|__)?\s*:?\s*$`)
-	numberedStepLineRe = regexp.MustCompile(`(?i)^(?:step\s*\d+[\s:.\-)+]+|\d+[\s.\)\-]+)\s*\S+`)
-	measuredIngLineRe  = regexp.MustCompile(`(?i)^(?:[-*•◦▪▫▢]\s*)?(?:(?:\d+\s+)?\d+/\d+|\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?|[½⅓⅔¼¾⅛⅜⅝⅞])\s*(?:cups?|c\.|tbsp\.?|tablespoons?|tsp\.?|teaspoons?|oz\.?|ounces?|lbs?\.?|pounds?|g|grams?|kg|ml|l|liters?|pinch(?:es)?|dash(?:es)?|cloves?|cans?|slices?|pieces?|stalks?|bunches?|heads?|sprigs?|packages?|pkgs?|medium|large|small|fresh|whole)\b`)
+	numberedStepLineRe = regexp.MustCompile(`(?i)^(?:step\s*\d+[\s:.\-)+]+|\d+\s*[.\)\-:]\s*)\S+`)
+	measuredIngLineRe  = regexp.MustCompile(`(?i)^(?:[-*•◦▪▫▢]\s*)?(?:(?:\d+\s+)?\d+/\d+|\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?|[½⅓⅔¼¾⅛⅜⅝⅞]+|\d+\s*[½⅓⅔¼¾⅛⅜⅝⅞])\s*(?:\([^)]+\)\s*)?(?:cups?|c\.|tbsp\.?|tablespoons?|tsp\.?|teaspoons?|oz\.?|ounces?|lbs?\.?|pounds?|g|grams?|kg|ml|l|liters?|pinch(?:es)?|dash(?:es)?|cloves?|cans?|slices?|pieces?|stalks?|bunches?|heads?|sprigs?|packages?|pkgs?|jars?|bottles?|boxes?|bags?|sticks?|ears?|fillets?|breasts?|thighs?|medium|large|small|fresh|whole)\b`)
 	saltOrOptionalRe   = regexp.MustCompile(`(?i)^(?:[-*•◦▪▫▢]\s*)?(?:salt(?:\s+and\s+(?:black\s+)?pepper)?\b|optional\s*:|to taste\b)`)
 )
 

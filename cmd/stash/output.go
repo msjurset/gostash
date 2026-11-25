@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"text/tabwriter"
@@ -63,6 +64,21 @@ func isStdoutTerminal() bool {
 		return false
 	}
 	return term.IsTerminal(int(os.Stdout.Fd()))
+}
+
+func previewWidth() int {
+	if cols := os.Getenv("FZF_PREVIEW_COLUMNS"); cols != "" {
+		if n, err := strconv.Atoi(cols); err == nil && n > 30 {
+			return n - 2
+		}
+	}
+	if w, _, err := term.GetSize(int(os.Stdout.Fd())); err == nil && w > 30 {
+		if w > 96 {
+			return 92
+		}
+		return w - 2
+	}
+	return 76
 }
 
 func printJSON(v any) {
@@ -175,6 +191,14 @@ func printItem(item *model.Item, storePath ...string) {
 	}
 	fmt.Printf("Created:     %s\n", item.CreatedAt.Format(time.RFC3339))
 	fmt.Printf("Updated:     %s\n", item.UpdatedAt.Format(time.RFC3339))
+
+	var archivePath string
+	if len(storePath) > 0 {
+		archivePath = storePath[0]
+	}
+	if rec := model.ExtractOrLoadRecipe(item, archivePath); rec != nil {
+		fmt.Printf("\n%s\n", rec.FormatRecipeCardANSI(previewWidth()))
+	}
 
 	// Show archive contents tree for archive MIME types
 	if isArchiveMIME(item.MimeType) && len(storePath) > 0 && storePath[0] != "" {

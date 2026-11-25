@@ -134,6 +134,25 @@ func assembleProvenance(item *model.Item) ([]ProvenanceEvent, error) {
 		}
 	}
 
+	if rec := item.Recipe(); rec != nil {
+		for _, entry := range rec.CookHistory {
+			if t, ok := model.ParseCookTime(entry.CookedAt); ok {
+				summary := "Cooked recipe"
+				if stars := model.FormatCookStars(entry.Rating); stars != "" {
+					summary += " (" + stars + ")"
+				}
+				if strings.TrimSpace(entry.Note) != "" {
+					summary += " — " + strings.TrimSpace(entry.Note)
+				}
+				out = append(out, ProvenanceEvent{
+					Timestamp: t,
+					Kind:      "cook",
+					Summary:   summary,
+				})
+			}
+		}
+	}
+
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].Timestamp.Before(out[j].Timestamp)
 	})

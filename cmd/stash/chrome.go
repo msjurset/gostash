@@ -42,6 +42,7 @@ type nativeRequest struct {
 	Action     string   `json:"action"`
 	URL        string   `json:"url,omitempty"`
 	Title      string   `json:"title,omitempty"`
+	UserTitle  string   `json:"user_title,omitempty"`
 	Text       string   `json:"text,omitempty"`
 	Tags       []string `json:"tags,omitempty"`
 	Notes      string   `json:"notes,omitempty"`
@@ -87,6 +88,11 @@ type nativeRequest struct {
 	// click log. search_history_record: ItemID is the optional
 	// clicked-item ID — Query carries the search criteria.
 	Sort string `json:"sort,omitempty"`
+
+	// Optional structured metadata (e.g. {"recipe": RecipeData}) or
+	// top-level Recipe object from live DOM recipe extraction.
+	Metadata map[string]any `json:"metadata,omitempty"`
+	Recipe   any            `json:"recipe,omitempty"`
 }
 
 type nativeResponse struct {
@@ -154,6 +160,8 @@ func handleNativeRequest(ctx context.Context, s store.Store, fs *filestore.FileS
 		return handleUpdateURL(ctx, s, req)
 	case "stash_text":
 		return handleStashText(ctx, s, req)
+	case "save_recipe", "update_metadata":
+		return handleUpdateMetadata(ctx, s, req)
 	case "search":
 		return handleSearch(ctx, s, req)
 	case "check_url":
@@ -181,6 +189,45 @@ func handleNativeRequest(ctx context.Context, s store.Store, fs *filestore.FileS
 	}
 }
 
+func mergeNativeMetadata(existing json.RawMessage, incoming map[string]any, recipe any) json.RawMessage {
+	if len(incoming) == 0 && recipe == nil {
+		if len(existing) == 0 {
+			return json.RawMessage("{}")
+		}
+		return existing
+	}
+	m := make(map[string]any)
+	if len(existing) > 0 {
+		_ = json.Unmarshal(existing, &m)
+	}
+	var prevCookHistory any
+	if oldRec, ok := m["recipe"].(map[string]any); ok {
+		prevCookHistory = oldRec["cookHistory"]
+	}
+	for k, v := range incoming {
+		if v == nil {
+			delete(m, k)
+		} else {
+			m[k] = v
+		}
+	}
+	if recipe != nil {
+		m["recipe"] = recipe
+	}
+	if prevCookHistory != nil {
+		if newRec, ok := m["recipe"].(map[string]any); ok {
+			if _, hasCookHistory := newRec["cookHistory"]; !hasCookHistory {
+				newRec["cookHistory"] = prevCookHistory
+			}
+		}
+	}
+	data, err := json.Marshal(m)
+	if err != nil {
+		return existing
+	}
+	return json.RawMessage(data)
+}
+
 func handleStashURL(ctx context.Context, s store.Store, fs *filestore.FileStore, req *nativeRequest) *nativeResponse {
 	if req.URL == "" {
 		return &nativeResponse{Error: "url is required"}
@@ -202,7 +249,7 @@ func handleStashURL(ctx context.Context, s store.Store, fs *filestore.FileStore,
 		Notes:     req.Notes,
 		CreatedAt: now,
 		UpdatedAt: now,
-		Metadata:  json.RawMessage("{}"),
+		Metadata:  mergeNativeMetadata(json.RawMessage("{}"), req.Metadata, req.Recipe),
 	}
 
 	// Fetch page content
@@ -268,7 +315,7 @@ func handleStashURL(ctx context.Context, s store.Store, fs *filestore.FileStore,
 	// captures get the same tags, retitles, notes, notifications, links,
 	// and skip behavior as `stash add`.
 	ruleResult := ApplyRulesToItem(s, item, RuleApplyContext{
-		UserTitle:      req.Title,
+		UserTitle:      req.UserTitle,
 		UserNote:       req.Notes,
 		UserCollection: req.Collection,
 	})
@@ -316,7 +363,7 @@ func handleStashText(ctx context.Context, s store.Store, req *nativeRequest) *na
 		FileSize:      int64(len(req.Text)),
 		CreatedAt:     now,
 		UpdatedAt:     now,
-		Metadata:      json.RawMessage("{}"),
+		Metadata:      mergeNativeMetadata(json.RawMessage("{}"), req.Metadata, req.Recipe),
 		// Optional: persist the source page URL so the user can
 		// click back to where the selection came from. Snippets
 		// don't usually carry URLs, but for browser-captured
@@ -336,7 +383,7 @@ func handleStashText(ctx context.Context, s store.Store, req *nativeRequest) *na
 	// Same rules application as the URL path — text snippets captured via
 	// the Chrome extension get the same tag/note/skip treatment as `stash add -`.
 	ruleResult := ApplyRulesToItem(s, item, RuleApplyContext{
-		UserTitle:      req.Title,
+		UserTitle:      req.UserTitle,
 		UserNote:       req.Notes,
 		UserCollection: req.Collection,
 	})
@@ -400,8 +447,16 @@ func handleUpdateURL(ctx context.Context, s store.Store, req *nativeRequest) *na
 		return &nativeResponse{Error: fmt.Sprintf("find item: %v", err)}
 	}
 
+	if trimmedTitle := strings.TrimSpace(req.Title); trimmedTitle != "" {
+		item.Title = trimmedTitle
+	}
+
 	if req.Notes != "" {
 		item.Notes = req.Notes
+	}
+
+	if len(req.Metadata) > 0 || req.Recipe != nil {
+		item.Metadata = mergeNativeMetadata(item.Metadata, req.Metadata, req.Recipe)
 	}
 
 	// Merge new tags with existing
@@ -430,6 +485,46 @@ func handleUpdateURL(ctx context.Context, s store.Store, req *nativeRequest) *na
 
 	// Re-fetch to get updated relations
 	item, _ = s.GetItemByURL(ctx, req.URL)
+	return &nativeResponse{OK: true, Item: item}
+}
+
+func handleUpdateMetadata(ctx context.Context, s store.Store, req *nativeRequest) *nativeResponse {
+	var item *model.Item
+	var err error
+	switch {
+	case req.ItemID != "":
+		item, err = s.GetItem(ctx, req.ItemID)
+	case req.URL != "":
+		item, err = s.GetItemByURL(ctx, req.URL)
+	default:
+		return &nativeResponse{Error: "item_id or url is required"}
+	}
+	if err != nil {
+		return &nativeResponse{Error: fmt.Sprintf("find item: %v", err)}
+	}
+
+	item.Metadata = mergeNativeMetadata(item.Metadata, req.Metadata, req.Recipe)
+
+	existingTags := make(map[string]bool)
+	for _, t := range item.Tags {
+		existingTags[strings.ToLower(t.Name)] = true
+	}
+	for _, t := range req.Tags {
+		trimmed := strings.TrimSpace(t)
+		if trimmed != "" && !existingTags[strings.ToLower(trimmed)] {
+			existingTags[strings.ToLower(trimmed)] = true
+			item.Tags = append(item.Tags, model.Tag{Name: trimmed})
+		}
+	}
+
+	if err := s.UpdateItem(ctx, item); err != nil {
+		return &nativeResponse{Error: fmt.Sprintf("update: %v", err)}
+	}
+
+	updated, err := s.GetItem(ctx, item.ID)
+	if err == nil {
+		item = updated
+	}
 	return &nativeResponse{OK: true, Item: item}
 }
 

@@ -769,7 +769,7 @@ func (s *SQLiteStore) ListItems(ctx context.Context, filter model.ItemFilter) ([
 	regex := strings.TrimSpace(filter.Regex)
 	requestedLimit := filter.Limit
 	if regex != "" {
-		filter.Limit = 0
+		filter.Limit = -1
 	}
 	q, args := s.buildListQuery(filter)
 	items, err := s.queryItems(ctx, q, args)
@@ -780,8 +780,14 @@ func (s *SQLiteStore) ListItems(ctx context.Context, filter model.ItemFilter) ([
 	if err != nil {
 		return nil, err
 	}
-	if regex != "" && requestedLimit > 0 && len(items) > requestedLimit {
-		items = items[:requestedLimit]
+	if regex != "" {
+		effective := requestedLimit
+		if effective <= 0 {
+			effective = 50
+		}
+		if len(items) > effective {
+			items = items[:effective]
+		}
 	}
 	return items, nil
 }
@@ -1797,11 +1803,13 @@ func (s *SQLiteStore) buildListQuery(filter model.ItemFilter) (string, []any) {
 		q += " ORDER BY i.created_at DESC"
 	}
 
-	limit := filter.Limit
-	if limit <= 0 {
-		limit = 50
+	if filter.Limit >= 0 && strings.TrimSpace(filter.Regex) == "" {
+		limit := filter.Limit
+		if limit == 0 {
+			limit = 50
+		}
+		q += fmt.Sprintf(" LIMIT %d", limit)
 	}
-	q += fmt.Sprintf(" LIMIT %d", limit)
 	if filter.Offset > 0 {
 		q += fmt.Sprintf(" OFFSET %d", filter.Offset)
 	}
@@ -2414,8 +2422,14 @@ func applyRegexFilter(items []model.Item, pattern string) ([]model.Item, error) 
 	}
 	out := make([]model.Item, 0, len(items))
 	for _, it := range items {
-		hay := it.Title + "\n" + it.Notes + "\n" + it.URL + "\n" + it.ExtractedText
-		matched := re.MatchString(hay)
+		matched := re.MatchString(it.Title) ||
+			re.MatchString(it.Notes) ||
+			re.MatchString(it.URL) ||
+			re.MatchString(it.ExtractedText)
+		if !matched {
+			hay := it.Title + "\n" + it.Notes + "\n" + it.URL + "\n" + it.ExtractedText
+			matched = re.MatchString(hay)
+		}
 		if matched != negate {
 			out = append(out, it)
 		}

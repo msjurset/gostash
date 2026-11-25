@@ -1,3 +1,4 @@
+:root { color-scheme: light dark; }
 * { box-sizing: border-box; }
 
 body {
@@ -226,5 +227,38 @@ footer button.primary:disabled {
   max-width: 100%;
   object-fit: contain;
   border-radius: 2px;
+}
+
+@media (prefers-color-scheme: light) {
+  body {
+    color: #1c1c1e;
+    background: #ffffff;
+  }
+
+  header,
+  footer,
+  #search-results,
+  .search-row {
+    border-color: #e5e5ea;
+  }
+
+  blockquote,
+  .image-preview-container {
+    background: #f2f2f7;
+    color: #2c2c2e;
+  }
+
+  .field input,
+  .field select,
+  footer button {
+    background: #f2f2f7;
+    color: #1c1c1e;
+    border-color: #d1d1d6;
+  }
+
+  .search-row:hover,
+  footer button:hover {
+    background: #e5e5ea;
+  }
 }
 

@@ -21,25 +21,21 @@ import (
 func Parse(raw string) IdentifyResult {
 	lines := strings.Split(raw, "\n")
 
-	var (
-		title string
-		notes string
-	)
-
+	var title string
 	for _, line := range lines {
 		if title == "" {
 			if v, ok := extractValue(line, titleMarkers); ok {
 				title = cleanInlineMarkers(v)
+				break
 			}
 		}
-		if notes == "" {
-			if v, ok := extractValue(line, notesMarkers); ok {
-				notes = cleanInlineMarkers(v)
-			}
-		}
-		if title != "" && notes != "" {
-			break
-		}
+	}
+
+	notesLines := extractMultilineValue(lines, notesMarkers)
+	notes := ""
+	if notesLines != nil {
+		joined := strings.TrimSpace(strings.Join(notesLines, "\n"))
+		notes = cleanInlineMarkers(joined)
 	}
 
 	transcriptLines := extractMultilineValue(lines, transcriptMarkers)
@@ -55,6 +51,10 @@ func Parse(raw string) IdentifyResult {
 	for _, l := range transcriptLines {
 		transcriptLineSet[l] = struct{}{}
 	}
+	notesLineSet := make(map[string]struct{}, len(notesLines))
+	for _, l := range notesLines {
+		notesLineSet[l] = struct{}{}
+	}
 
 	notesText := notes
 	if notesText == "" {
@@ -63,10 +63,16 @@ func Parse(raw string) IdentifyResult {
 			if _, isTitle := extractValue(line, titleMarkers); isTitle {
 				continue
 			}
+			if _, isNotes := extractValue(line, notesMarkers); isNotes {
+				continue
+			}
 			if _, isTr := extractValue(line, transcriptMarkers); isTr {
 				continue
 			}
 			if _, ok := transcriptLineSet[line]; ok {
+				continue
+			}
+			if _, ok := notesLineSet[line]; ok {
 				continue
 			}
 			keep = append(keep, line)

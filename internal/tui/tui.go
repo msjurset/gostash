@@ -45,6 +45,7 @@ const (
 	viewStashConfirm
 	viewStashDetails
 	viewTagGraph
+	viewCookingWizard
 )
 
 // Model is the top-level bubbletea model.
@@ -106,6 +107,9 @@ type Model struct {
 	tagGraph       *model.TagGraph
 	tagGraphCursor int
 	tagGraphOffset int
+
+	// cooking assistant
+	cooking cookingState
 
 	err error
 }
@@ -282,6 +286,9 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case stashDoneMsg:
 		return m.handleStashDone(msg)
 
+	case speechFinishedMsg:
+		return m, nil
+
 	case tea.KeyMsg:
 		return m.handleKey(msg)
 	}
@@ -430,6 +437,11 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.handleTagGraphKey(msg)
 	}
 
+	// Cooking Assistant Wizard view
+	if m.activeView == viewCookingWizard {
+		return m.handleCookingKey(msg)
+	}
+
 	// File browser views
 	if m.activeView == viewFileBrowser {
 		return m.handleBrowserKey(msg)
@@ -499,6 +511,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		case key.Matches(msg, keys.OpenExternal):
 			return m, m.openCurrentItem()
+		case key.Matches(msg, keys.Cook):
+			return m, m.startCookingCurrentItem()
 		case key.Matches(msg, keys.Delete):
 			m.deleteReturnView = viewDetail
 			m.activeView = viewDeleteConfirm
@@ -575,6 +589,8 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case key.Matches(msg, keys.Browse):
 		return m, m.initBrowser()
+	case key.Matches(msg, keys.Cook):
+		return m, m.startCookingCurrentItem()
 	case key.Matches(msg, keys.Delete):
 		if len(m.items) > 0 {
 			m.deleteReturnView = viewList
@@ -694,6 +710,8 @@ func (m Model) View() string {
 		return m.viewStashDetails()
 	case viewTagGraph:
 		return m.viewTagGraph()
+	case viewCookingWizard:
+		return m.viewCooking()
 	default:
 		return m.viewList()
 	}
@@ -771,7 +789,7 @@ func (m Model) viewList() string {
 }
 
 func (m Model) viewDetail() string {
-	header := headerStyle.Width(m.width).Render("  Item Detail  (esc:back  o:open  d:delete  l:link  u:unlink)")
+	header := headerStyle.Width(m.width).Render("  Item Detail  (esc:back  c:cook  o:open  d:delete  l:link  u:unlink)")
 	return header + "\n" + m.detail.View()
 }
 
@@ -854,6 +872,7 @@ func (m Model) viewHelp() string {
 		{"]", "Next page"},
 		{"[", "Previous page"},
 		{"b", "Open file browser to stash files"},
+		{"c", "Open interactive Cooking Assistant Wizard for recipe items"},
 		{"g", "Tag graph — browse tag connections"},
 		{"o", "Open item in default application"},
 		{"d", "Delete item (with confirmation)"},
@@ -1203,6 +1222,21 @@ func (m *Model) renderDetail(item *model.Item, width int) string {
 	}
 	b.WriteString(detailLabel.Render("Created:  ") + item.CreatedAt.Format(time.RFC3339) + "\n")
 	b.WriteString(detailLabel.Render("Updated:  ") + item.UpdatedAt.Format(time.RFC3339) + "\n")
+
+	// Uniform Recipe Card
+	var archivePath string
+	if item.StorePath != "" && m.files != nil {
+		archivePath = m.files.Path(item.StorePath)
+	}
+	if rec := model.ExtractOrLoadRecipe(item, archivePath); rec != nil {
+		cardW := width - 4
+		if cardW > 92 {
+			cardW = 92
+		}
+		b.WriteString("\n")
+		b.WriteString(rec.FormatRecipeCardANSI(cardW))
+		b.WriteString("\n" + cookSectionStyle.Render("  🔥 Press 'c' to launch the interactive Cooking Assistant Wizard") + "\n")
+	}
 
 	// Image preview via asciizer
 	if item.Type == model.TypeImage && item.StorePath != "" && m.files != nil {

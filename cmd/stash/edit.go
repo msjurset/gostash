@@ -38,6 +38,7 @@ func init() {
 	editCmd.Flags().String("location", "", "Set geolocation as 'lat,lon' (decimal degrees); sets source=manual")
 	editCmd.Flags().Bool("clear-location", false, "Remove the item's stored location")
 	editCmd.Flags().String("speaker-map", "", "Speaker ID map as JSON (e.g. '{\"1\":\"Mark\"}')")
+	editCmd.Flags().String("metadata", "", "JSON metadata to merge into item.metadata")
 	editCmd.Flags().Bool("ask-ai", false, "Ask a follow-up question of the AI (use with --ask-question)")
 	editCmd.Flags().String("ask-question", "", "The follow-up question to ask the AI")
 	editCmd.Flags().Bool("unarchive", false, "Restore the item from the archive")
@@ -194,6 +195,40 @@ func runEdit(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("--speaker-map: invalid JSON: %w", err)
 		}
 		item.SpeakerMap = m
+	}
+	if cmd.Flags().Changed("metadata") {
+		raw, _ := cmd.Flags().GetString("metadata")
+		var incoming map[string]any
+		if err := json.Unmarshal([]byte(raw), &incoming); err != nil {
+			return fmt.Errorf("--metadata: invalid JSON: %w", err)
+		}
+		existing := make(map[string]any)
+		if len(item.Metadata) > 0 {
+			_ = json.Unmarshal(item.Metadata, &existing)
+		}
+		var prevCookHistory any
+		if oldRec, ok := existing["recipe"].(map[string]any); ok {
+			prevCookHistory = oldRec["cookHistory"]
+		}
+		for k, v := range incoming {
+			if v == nil {
+				delete(existing, k)
+			} else {
+				existing[k] = v
+			}
+		}
+		if prevCookHistory != nil {
+			if newRec, ok := existing["recipe"].(map[string]any); ok {
+				if _, hasCookHistory := newRec["cookHistory"]; !hasCookHistory {
+					newRec["cookHistory"] = prevCookHistory
+				}
+			}
+		}
+		merged, err := json.Marshal(existing)
+		if err != nil {
+			return fmt.Errorf("marshal metadata: %w", err)
+		}
+		item.Metadata = merged
 	}
 
 	if ask, _ := cmd.Flags().GetBool("ask-ai"); ask {

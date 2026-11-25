@@ -1,4 +1,5 @@
 const pageTitle = document.getElementById("page-title");
+const titleInput = pageTitle;
 const pageUrl = document.getElementById("page-url");
 const status = document.getElementById("status");
 const tagsInput = document.getElementById("tags");
@@ -35,6 +36,7 @@ const VIEW_LABELS = {
 let currentView = "cloud";
 
 let currentTab = null;
+let defaultPageTitle = "";
 let allTags = [];
 let activeIndex = -1;
 let searchTagActiveIndex = -1;
@@ -43,10 +45,35 @@ let searchTimer = null;
 let selectedText = "";
 let tagJustAccepted = false;
 let searchTagJustAccepted = false;
+let detectedRecipe = null;
+let activeModalRecipe = null;
+let activeModalItem = null;
+
+const recipeBanner = document.getElementById("recipe-banner");
+const attachRecipeCb = document.getElementById("attach-recipe-cb");
+const recipeBannerTitle = document.getElementById("recipe-banner-title");
+const recipeBannerMeta = document.getElementById("recipe-banner-meta");
+const bannerRecipeCardBtn = document.getElementById("banner-recipe-card-btn");
+const bannerStartCookingBtn = document.getElementById("banner-start-cooking-btn");
+
+const searchRecipeBar = document.getElementById("search-recipe-bar");
+const searchRecipeTitle = document.getElementById("search-recipe-title");
+const searchBarCardBtn = document.getElementById("search-bar-card-btn");
+const searchBarCookBtn = document.getElementById("search-bar-cook-btn");
+
+const recipeModal = document.getElementById("recipe-modal");
+const recipeModalBody = document.getElementById("recipe-modal-body");
+const recipeModalCookBtn = document.getElementById("recipe-modal-cook-btn");
+const recipeModalPopoutBtn = document.getElementById("recipe-modal-popout-btn");
+const recipeModalCloseBtn = document.getElementById("recipe-modal-close-btn");
 
 // --- View toggle ---
 
+let previousTabBeforeModal = "search";
+
 function switchTab(target) {
+  if (recipeModal) recipeModal.classList.add("hidden");
+  document.body.classList.remove("recipe-modal-open");
   stashView.classList.toggle("hidden", target !== "stash");
   searchView.classList.toggle("hidden", target !== "search");
 
@@ -93,7 +120,8 @@ async function init() {
   // download from a matched site.
   renderRoutingToggles(tab).catch(() => {});
 
-  pageTitle.textContent = tab.title || "Untitled";
+  defaultPageTitle = tab.title || "Untitled";
+  pageTitle.value = defaultPageTitle;
   pageUrl.textContent = tab.url || "";
 
   // Run DOM scraper to detect email metadata (captured_at)
@@ -107,7 +135,7 @@ async function init() {
     // Non-fatal if scraper fails
   }
 
-  // Grab selected text from the active tab
+  // Grab selected text and live DOM recipe from the active tab
   try {
     if (tab.url && (tab.url.startsWith("http://") || tab.url.startsWith("https://"))) {
       const results = await chrome.scripting.executeScript({
@@ -123,7 +151,20 @@ async function init() {
               ? selectedText.substring(0, 300) + "..."
               : selectedText;
           stashBtn.textContent = "Stash Selection";
+          defaultPageTitle = (tab.title || "Untitled") + " (selection)";
+          pageTitle.value = defaultPageTitle;
         }
+      }
+
+      const recipeResults = await chrome.scripting.executeScript({
+        target: { tabId: tab.id },
+        func: extractRecipeFromPageDOM,
+      });
+      if (recipeResults && recipeResults[0] && recipeResults[0].result) {
+        detectedRecipe = recipeResults[0].result;
+      }
+      if (!detectedRecipe && selectedText) {
+        detectedRecipe = extractRecipeFromPlaintext(selectedText, tab.title, tab.url);
       }
     }
   } catch {
@@ -141,11 +182,35 @@ async function init() {
 
       // Pre-fill with existing data
       if (resp.item) {
+        if (resp.item.title) {
+          defaultPageTitle = resp.item.title;
+          pageTitle.value = resp.item.title;
+        }
         if (resp.item.tags && resp.item.tags.length > 0) {
           tagsInput.value = resp.item.tags.map((t) => t.name).join(", ");
         }
         if (resp.item.notes) {
           notesInput.value = resp.item.notes;
+        }
+        const existingRecipe =
+          getRecipeFromItem(resp.item) ||
+          extractRecipeFromPlaintext(resp.item.notes, resp.item.title, resp.item.url) ||
+          extractRecipeFromPlaintext(resp.item.extracted_text, resp.item.title, resp.item.url);
+        if (!detectedRecipe && existingRecipe) {
+          detectedRecipe = existingRecipe;
+        }
+        if (detectedRecipe && !getRecipeFromItem(resp.item) && resp.item.id) {
+          try {
+            const up = await sendMessage({
+              action: "save_recipe",
+              item_id: resp.item.id,
+              recipe: detectedRecipe,
+              tags: ["recipe"],
+            });
+            if (up && up.ok && up.item) {
+              existingItem = up.item;
+            }
+          } catch {}
         }
       }
     }
@@ -153,6 +218,26 @@ async function init() {
     showMessage("Cannot connect to stash. Is the native host installed?", "error");
     stashBtn.disabled = true;
     return;
+  }
+
+  if (detectedRecipe) {
+    setupDetectedRecipeUI(detectedRecipe);
+  }
+
+  if (notesInput && !notesInput._recipeWatchAttached) {
+    notesInput._recipeWatchAttached = true;
+    notesInput.addEventListener("input", () => {
+      if (!detectedRecipe) {
+        const parsed = extractRecipeFromPlaintext(
+          notesInput.value,
+          titleInput.value || (currentTab && currentTab.title) || "Recipe",
+          currentTab && currentTab.url ? currentTab.url : null
+        );
+        if (parsed) {
+          setupDetectedRecipeUI(parsed);
+        }
+      }
+    });
   }
 
   // Load tags for autocomplete
@@ -377,6 +462,13 @@ function updateActiveOption(options) {
 
 // --- Stash ---
 
+pageTitle.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    stashBtn.click();
+  }
+});
+
 stashBtn.addEventListener("click", async () => {
   if (!currentTab) return;
 
@@ -388,28 +480,41 @@ stashBtn.addEventListener("click", async () => {
     .map((t) => t.trim())
     .filter(Boolean);
 
+  const includeRecipe = Boolean(detectedRecipe && (!attachRecipeCb || attachRecipeCb.checked));
+  if (includeRecipe && !tags.some((t) => t.toLowerCase() === "recipe")) {
+    tags.push("recipe");
+  }
+
   const isSnippet = selectedText.length > 0 && !existingItem;
   const action = existingItem ? "update_url" : isSnippet ? "stash_text" : "stash_url";
+  const editedTitle = pageTitle.value.trim();
+  const fallbackTitle = isSnippet ? (currentTab.title || "Untitled") + " (selection)" : (currentTab.title || "");
+  const finalTitle = editedTitle || defaultPageTitle || fallbackTitle;
+  const userTitle = editedTitle && editedTitle !== fallbackTitle ? editedTitle : "";
 
   const payload = isSnippet
     ? {
         action,
         text: selectedText,
-        title: currentTab.title + " (selection)",
+        title: finalTitle,
+        user_title: userTitle,
         tags,
         notes: notesInput.value.trim(),
         collection: collectionSelect.value,
         source_url: currentTab.url,
         captured_at: currentTab.captured_at,
+        ...(includeRecipe ? { recipe: detectedRecipe } : {}),
       }
     : {
         action,
         url: currentTab.url,
-        title: currentTab.title,
+        title: finalTitle,
+        user_title: userTitle,
         tags,
         notes: notesInput.value.trim(),
         collection: collectionSelect.value,
         captured_at: currentTab.captured_at,
+        ...(includeRecipe ? { recipe: detectedRecipe } : {}),
       };
 
   try {
@@ -855,6 +960,56 @@ function renderResults(items, emptyText) {
     }
 
     el.innerHTML = html;
+
+    const storedRecipe = getRecipeFromItem(item);
+    const itemRecipe =
+      storedRecipe ||
+      extractRecipeFromPlaintext(item.notes, item.title, item.url) ||
+      extractRecipeFromPlaintext(item.extracted_text, item.title, item.url);
+    if (itemRecipe) {
+      const ensureRecipeSaved = () => {
+        if (!storedRecipe && item.id) {
+          sendMessage({
+            action: "save_recipe",
+            item_id: item.id,
+            recipe: itemRecipe,
+            tags: ["recipe"],
+          }).catch(() => {});
+        }
+      };
+
+      const actionsRow = document.createElement("span");
+      actionsRow.className = "search-item-recipe-actions";
+
+      const cardPill = document.createElement("button");
+      cardPill.type = "button";
+      cardPill.className = "recipe-pill-btn";
+      const ingCount = (itemRecipe.ingredients || []).length;
+      const stepCount = (itemRecipe.instructions || []).length;
+      cardPill.textContent = `🍴 Recipe Card (${ingCount} ing • ${stepCount} steps)`;
+      cardPill.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        ensureRecipeSaved();
+        openInlineRecipeModal(itemRecipe, item);
+      });
+
+      const cookPill = document.createElement("button");
+      cookPill.type = "button";
+      cookPill.className = "recipe-pill-btn primary";
+      cookPill.textContent = "🔥 Start Cooking";
+      cookPill.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        ensureRecipeSaved();
+        openFullRecipeTab(itemRecipe, "cook", item);
+      });
+
+      actionsRow.appendChild(cardPill);
+      actionsRow.appendChild(cookPill);
+      el.appendChild(actionsRow);
+    }
+
     searchResults.appendChild(el);
   });
 }
@@ -934,6 +1089,11 @@ function escapeHtml(str) {
 
 // Keyboard: Enter to stash (only when no dropdown active and on stash view)
 document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && recipeModal && !recipeModal.classList.contains("hidden")) {
+    e.preventDefault();
+    closeInlineRecipeModal();
+    return;
+  }
   if (
     e.key === "Enter" &&
     !e.shiftKey &&
@@ -941,7 +1101,8 @@ document.addEventListener("keydown", (e) => {
     activeIndex < 0 &&
     !tagJustAccepted &&
     !stashView.classList.contains("hidden") &&
-    tagDropdown.classList.contains("hidden")
+    tagDropdown.classList.contains("hidden") &&
+    (!recipeModal || recipeModal.classList.contains("hidden"))
   ) {
     stashBtn.click();
   }
@@ -1026,4 +1187,844 @@ function routingHostMatches(host, pattern) {
   return h === suffix || h.endsWith("." + suffix);
 }
 
+// --- Recipe Extraction & UI ---
+
+function normalizeRecipeObject(r) {
+  if (!r || typeof r !== "object") return null;
+  return {
+    ...r,
+    imageUrl: r.imageUrl || r.image_url || null,
+    sourceUrl: r.sourceUrl || r.source_url || null,
+    prepTime: r.prepTime || r.prep_time || null,
+    cookTime: r.cookTime || r.cook_time || null,
+    totalTime: r.totalTime || r.total_time || null,
+    ingredients: Array.isArray(r.ingredients)
+      ? r.ingredients.map((i) =>
+          typeof i === "string" ? { text: i, section: null } : { text: i.text || "", section: i.section || null }
+        )
+      : [],
+    instructions: Array.isArray(r.instructions)
+      ? r.instructions.map((s, idx) =>
+          typeof s === "string"
+            ? { stepNumber: idx + 1, title: null, text: s, section: null }
+            : {
+                stepNumber: s.stepNumber || s.step_number || idx + 1,
+                title: s.title || null,
+                text: s.text || "",
+                section: s.section || null,
+              }
+        )
+      : [],
+  };
+}
+
+function getRecipeFromItem(item) {
+  if (!item || !item.metadata) return null;
+  let meta = item.metadata;
+  if (typeof meta === "string") {
+    try {
+      meta = JSON.parse(meta);
+    } catch {
+      return null;
+    }
+  }
+  if (meta && meta.recipe && typeof meta.recipe === "object") {
+    return normalizeRecipeObject(meta.recipe);
+  }
+  return null;
+}
+
+function extractRecipeFromPlaintext(rawText, fallbackTitle = "Recipe", sourceUrl = null) {
+  if (!rawText || typeof rawText !== "string") return null;
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 3) return null;
+
+  const ingHeaderRe =
+    /^(?:#+\s*|\*\*|__)?(?:ingredients(?:\s*(?:\([^)]*\)|for\b[^:]*|-.*))?|what you(?:'ll)? need(?:\s*\([^)]*\))?|shopping list(?:\s*\([^)]*\))?)(?:\*\*|__)?\s*:?\s*$/i;
+  const instHeaderRe =
+    /^(?:#+\s*|\*\*|__)?(?:(?:quick|easy|simple|step-by-step)\s+)?(?:instructions|directions|method|preparation|steps|procedure|how to make(?:\s+[^:]*)?)(?:\s*\([^)]*\))?(?:\*\*|__)?\s*:?\s*$/i;
+  const stopHeaderRe =
+    /^(?:#+\s*|\*\*|__)?(?:notes|recipe notes|chef'?s notes|nutrition(?:\s+facts|\s+info(?:rmation)?)?|serving ideas|serving suggestions|ways to serve|to serve|tips(?:\s*(?:and|&|\/)\s*variations)?|variations|substitutions|storage|make[- ]ahead|close\s*\/\s*call to action|call to action|video|comments|leave a (?:reply|comment)|did you make this)(?:\*\*|__)?\s*:?\s*$/i;
+  const bulletRe = /^(?:[-*•◦▪▫▢]|\[\s*[xX]?\s*\])\s*/;
+  const stepPrefixRe = /^(?:step\s*\d+[\s:.\-)+]*|\d+[\s.\)\-]+)\s*/i;
+  const numberedStepLineRe = /^(?:step\s*\d+[\s:.\-)+]+|\d+[\s.\)\-]+)\s*\S+/i;
+  const measuredIngLineRe =
+    /^(?:[-*•◦▪▫▢]\s*)?(?:(?:\d+\s+)?\d+\/\d+|\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?|[½⅓⅔¼¾⅛⅜⅝⅞])\s*(?:cups?|c\.|tbsp\.?|tablespoons?|tsp\.?|teaspoons?|oz\.?|ounces?|lbs?\.?|pounds?|g|grams?|kg|ml|l|liters?|pinch(?:es)?|dash(?:es)?|cloves?|cans?|slices?|pieces?|stalks?|bunches?|heads?|sprigs?|packages?|pkgs?|medium|large|small|fresh|whole)\b/i;
+  const saltOrOptionalRe =
+    /^(?:[-*•◦▪▫▢]\s*)?(?:salt(?:\s+and\s+(?:black\s+)?pepper)?\b|optional\s*:|to taste\b)/i;
+
+  let mode = "preamble";
+  let currentSection = null;
+  let detectedTitle = null;
+  let hasExplicitHeadingTitle = false;
+  const descriptionLines = [];
+  let ingredients = [];
+  let instructions = [];
+  let stepNum = 1;
+
+  for (const line of lines) {
+    const headerClean = line.replace(/^[#*_\-•▪◦▢▫:\s]+|[#*_\-•▪◦▢▫:\s]+$/g, "").trim();
+
+    if (ingHeaderRe.test(line)) {
+      mode = "ing";
+      currentSection = null;
+      continue;
+    }
+    if (instHeaderRe.test(line)) {
+      mode = "inst";
+      currentSection = null;
+      continue;
+    }
+    if (stopHeaderRe.test(line)) {
+      if (ingredients.length > 0 && instructions.length > 0) {
+        mode = "stop";
+        continue;
+      }
+    }
+
+    if (mode === "preamble") {
+      if (line.startsWith("#") && !hasExplicitHeadingTitle && headerClean) {
+        detectedTitle = headerClean;
+        hasExplicitHeadingTitle = true;
+      } else if (!detectedTitle && line.length <= 70 && !line.endsWith(".") && !line.endsWith("!") && !line.startsWith("#")) {
+        detectedTitle = headerClean;
+      } else if (descriptionLines.length < 2 && line.length > 20 && line.length < 280 && !line.startsWith("#")) {
+        descriptionLines.push(line);
+      }
+    } else if (mode === "ing") {
+      if (ingredients.length >= 2 && numberedStepLineRe.test(line) && !measuredIngLineRe.test(line)) {
+        mode = "inst";
+        const cleaned = line.replace(bulletRe, "").replace(stepPrefixRe, "").trim();
+        if (cleaned.length >= 8) {
+          instructions.push({ stepNumber: stepNum++, title: null, text: cleaned, section: null });
+        }
+        continue;
+      }
+      const lower = line.toLowerCase();
+      if (
+        (lower.startsWith("for ") || line.endsWith(":") || line.startsWith("###")) &&
+        line.length < 45 &&
+        !/\d/.test(line) &&
+        !lower.startsWith("optional:")
+      ) {
+        currentSection = headerClean;
+        continue;
+      }
+      const cleaned = line.replace(bulletRe, "").trim();
+      if (cleaned && cleaned.length < 200 && !cleaned.startsWith("![")) {
+        ingredients.push({ text: cleaned, section: currentSection });
+      }
+    } else if (mode === "inst") {
+      if (line.startsWith("![")) continue;
+      const lower = line.toLowerCase();
+      if (
+        (lower.startsWith("for ") || (line.endsWith(":") && line.length < 40) || line.startsWith("###")) &&
+        !/\d/.test(line)
+      ) {
+        currentSection = headerClean;
+        continue;
+      }
+      const cleaned = line.replace(bulletRe, "").replace(stepPrefixRe, "").trim();
+      if (cleaned.length >= 8) {
+        instructions.push({ stepNumber: stepNum++, title: null, text: cleaned, section: currentSection });
+      }
+    }
+  }
+
+  if (ingredients.length < 2 || instructions.length < 1) {
+    const fallbackIngs = [];
+    const fallbackInsts = [];
+    let fStep = 1;
+    let seenStep = false;
+    for (const line of lines) {
+      if (line.startsWith("![")) continue;
+      if (stopHeaderRe.test(line) && fallbackIngs.length >= 2 && fallbackInsts.length >= 1) break;
+      if (numberedStepLineRe.test(line) && (!measuredIngLineRe.test(line) || seenStep || fallbackIngs.length >= 2)) {
+        seenStep = true;
+        const cleaned = line.replace(bulletRe, "").replace(stepPrefixRe, "").trim();
+        if (cleaned.length >= 8) {
+          fallbackInsts.push({ stepNumber: fStep++, title: null, text: cleaned, section: null });
+        }
+        continue;
+      }
+      if (!seenStep && (measuredIngLineRe.test(line) || saltOrOptionalRe.test(line))) {
+        const cleaned = line.replace(bulletRe, "").trim();
+        if (cleaned && cleaned.length < 180) {
+          fallbackIngs.push({ text: cleaned, section: null });
+        }
+      }
+    }
+    if (fallbackIngs.length >= 2 && fallbackInsts.length >= 1) {
+      ingredients = fallbackIngs;
+      instructions = fallbackInsts;
+    }
+  }
+
+  if (ingredients.length >= 2 && instructions.length >= 1) {
+    return normalizeRecipeObject({
+      title: (fallbackTitle && fallbackTitle.trim()) || detectedTitle || "Recipe",
+      description: descriptionLines.length > 0 ? descriptionLines.join(" ") : null,
+      sourceUrl: sourceUrl || null,
+      ingredients,
+      instructions,
+    });
+  }
+  return null;
+}
+
+let autoAddedRecipeTag = false;
+
+function setupDetectedRecipeUI(recipe) {
+  if (!recipe) return;
+  recipe = normalizeRecipeObject(recipe);
+  if (!recipe.sourceUrl && currentTab && currentTab.url) {
+    recipe.sourceUrl = currentTab.url;
+  }
+  detectedRecipe = recipe;
+  const ingCount = (recipe.ingredients || []).length;
+  const stepCount = (recipe.instructions || []).length;
+  const metaParts = [`${ingCount} ingredients`, `${stepCount} steps`];
+  if (recipe.totalTime) metaParts.push(recipe.totalTime);
+  else if (recipe.cookTime) metaParts.push(recipe.cookTime);
+  if (recipe.yield) metaParts.push(recipe.yield);
+
+  if (recipeBanner) {
+    recipeBannerTitle.textContent = recipe.title || "Recipe Detected";
+    recipeBannerMeta.textContent = metaParts.join(" • ");
+    recipeBanner.classList.remove("hidden");
+  }
+
+  if (searchRecipeBar) {
+    searchRecipeTitle.textContent = recipe.title || "Recipe on this page";
+    searchRecipeBar.classList.remove("hidden");
+  }
+
+  // Auto-add "recipe" tag in stash view if not already present
+  const existingTags = tagsInput.value
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
+  if (!existingTags.some((t) => t.toLowerCase() === "recipe")) {
+    existingTags.push("recipe");
+    tagsInput.value = existingTags.join(", ");
+    autoAddedRecipeTag = true;
+  }
+
+  if (attachRecipeCb && !attachRecipeCb._listenerAttached) {
+    attachRecipeCb._listenerAttached = true;
+    attachRecipeCb.addEventListener("change", () => {
+      const currentTags = tagsInput.value
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean);
+      if (!attachRecipeCb.checked && autoAddedRecipeTag) {
+        tagsInput.value = currentTags.filter((t) => t.toLowerCase() !== "recipe").join(", ");
+      } else if (attachRecipeCb.checked && !currentTags.some((t) => t.toLowerCase() === "recipe")) {
+        currentTags.push("recipe");
+        tagsInput.value = currentTags.join(", ");
+      }
+    });
+  }
+
+  if (bannerRecipeCardBtn) {
+    bannerRecipeCardBtn.onclick = () => openInlineRecipeModal(recipe, existingItem);
+  }
+  if (bannerStartCookingBtn) {
+    bannerStartCookingBtn.onclick = () => openFullRecipeTab(recipe, "cook", existingItem);
+  }
+  if (searchBarCardBtn) {
+    searchBarCardBtn.onclick = () => openInlineRecipeModal(recipe, existingItem);
+  }
+  if (searchBarCookBtn) {
+    searchBarCookBtn.onclick = () => openFullRecipeTab(recipe, "cook", existingItem);
+  }
+}
+
+function closeInlineRecipeModal() {
+  if (!recipeModal) return;
+  recipeModal.classList.add("hidden");
+  document.body.classList.remove("recipe-modal-open");
+  stashView.classList.toggle("hidden", previousTabBeforeModal !== "stash");
+  searchView.classList.toggle("hidden", previousTabBeforeModal !== "search");
+}
+
+if (recipeModalCloseBtn) {
+  recipeModalCloseBtn.addEventListener("click", () => {
+    closeInlineRecipeModal();
+  });
+}
+
+if (recipeModalCookBtn) {
+  recipeModalCookBtn.addEventListener("click", () => {
+    if (activeModalRecipe) {
+      openFullRecipeTab(activeModalRecipe, "cook", activeModalItem);
+    }
+  });
+}
+
+if (recipeModalPopoutBtn) {
+  recipeModalPopoutBtn.addEventListener("click", () => {
+    if (activeModalRecipe) {
+      openFullRecipeTab(activeModalRecipe, "card", activeModalItem);
+    }
+  });
+}
+
+function openInlineRecipeModal(recipe, item) {
+  if (!recipe || !recipeModal || !recipeModalBody) return;
+  recipe = normalizeRecipeObject(recipe);
+  if (!recipe.sourceUrl && currentTab && currentTab.url) {
+    recipe.sourceUrl = currentTab.url;
+  }
+  activeModalRecipe = recipe;
+  activeModalItem = item || null;
+
+  if (recipeModal.classList.contains("hidden")) {
+    previousTabBeforeModal = !stashView.classList.contains("hidden") ? "stash" : "search";
+  }
+
+  let html = `<div class="modal-recipe-title">${escapeHtml(recipe.title || "Recipe")}</div>`;
+  if (recipe.description) {
+    html += `<div class="modal-recipe-desc">${escapeHtml(recipe.description)}</div>`;
+  }
+
+  const chips = [];
+  if (recipe.prepTime) chips.push(`<strong>Prep:</strong> ${escapeHtml(recipe.prepTime)}`);
+  if (recipe.cookTime) chips.push(`<strong>Cook:</strong> ${escapeHtml(recipe.cookTime)}`);
+  if (recipe.totalTime) chips.push(`<strong>Total:</strong> ${escapeHtml(recipe.totalTime)}`);
+  if (recipe.yield) chips.push(`<strong>Yield:</strong> ${escapeHtml(recipe.yield)}`);
+  if (recipe.cuisine) chips.push(escapeHtml(recipe.cuisine));
+  if (recipe.category) chips.push(escapeHtml(recipe.category));
+  if (chips.length > 0) {
+    html += `<div class="modal-meta-strip">${chips.map((c) => `<span class="modal-meta-item">${c}</span>`).join("")}</div>`;
+  }
+
+  const ingredients = recipe.ingredients || [];
+  if (ingredients.length > 0) {
+    html += `<div class="modal-sec-title">Ingredients (${ingredients.length})</div>`;
+    let currentSection = null;
+    ingredients.forEach((ing) => {
+      if (ing.section && ing.section !== currentSection) {
+        currentSection = ing.section;
+        html += `<div style="font-size:11px;font-weight:700;color:#ff9500;margin:6px 0 2px;">${escapeHtml(currentSection)}</div>`;
+      }
+      html += `<label class="modal-ing-row"><input type="checkbox"><span>${escapeHtml(ing.text)}</span></label>`;
+    });
+  }
+
+  const instructions = recipe.instructions || [];
+  if (instructions.length > 0) {
+    html += `<div class="modal-sec-title">Instructions (${instructions.length})</div>`;
+    let currentSection = null;
+    instructions.forEach((step, idx) => {
+      if (step.section && step.section !== currentSection) {
+        currentSection = step.section;
+        html += `<div style="font-size:11px;font-weight:700;color:#ff9500;margin:6px 0 4px;">${escapeHtml(currentSection)}</div>`;
+      }
+      const num = step.stepNumber || idx + 1;
+      html += `<div class="modal-step-row"><span class="modal-step-num">${num}</span><div class="modal-step-text">${escapeHtml(step.text)}</div></div>`;
+    });
+  }
+
+  recipeModalBody.innerHTML = html;
+  recipeModalBody.querySelectorAll(".modal-ing-row input").forEach((cb) => {
+    cb.addEventListener("change", () => {
+      cb.closest(".modal-ing-row").classList.toggle("checked", cb.checked);
+    });
+  });
+
+  stashView.classList.add("hidden");
+  searchView.classList.add("hidden");
+  document.body.classList.add("recipe-modal-open");
+  recipeModal.classList.remove("hidden");
+}
+
+async function openFullRecipeTab(recipe, mode = "card", item = null) {
+  if (!recipe) return;
+  const normalized = normalizeRecipeObject(recipe);
+  if (normalized && !normalized.sourceUrl) {
+    normalized.sourceUrl = (item && item.url) || (currentTab && currentTab.url) || null;
+  }
+  try {
+    await chrome.storage.local.set({
+      stashActiveRecipe: normalized,
+      stashActiveRecipeItemId: item && item.id ? item.id : null,
+      stashActiveRecipeMode: mode,
+    });
+  } catch {}
+  const url = chrome.runtime.getURL(`recipe.html?mode=${encodeURIComponent(mode)}`);
+  chrome.tabs.create({ url });
+  window.close();
+}
+
+// Self-contained function serialized and executed inside the target page via chrome.scripting.executeScript.
+// Must not reference any outer closure variables.
+function extractRecipeFromPageDOM() {
+  function decodeEntities(str) {
+    if (!str || typeof str !== "string") return "";
+    const txt = document.createElement("textarea");
+    txt.innerHTML = str.replace(/<[^>]+>/g, " ");
+    return txt.value.replace(/\s+/g, " ").trim();
+  }
+
+  function formatISODuration(raw) {
+    if (!raw || typeof raw !== "string") return null;
+    const trimmed = raw.trim();
+    if (!trimmed) return null;
+    const upper = trimmed.toUpperCase();
+    // Guard against negative durations (e.g., "-PT15M" or "PT-15M")
+    if (upper.startsWith("-P")) return null;
+    if (upper.startsWith("P") && upper.includes("-")) return null;
+    if (!upper.startsWith("P")) return trimmed;
+
+    const m = upper.match(
+      /^P(?:(\d+)\s*D)?(?:T(?:(\d+)\s*H)?(?:(\d+)\s*M)?(?:(\d+)\s*S)?)?$/
+    );
+    if (!m) return null;
+
+    const days = m[1] ? parseInt(m[1], 10) || 0 : 0;
+    const hours = (m[2] ? parseInt(m[2], 10) || 0 : 0) + days * 24;
+    const minutes = m[3] ? parseInt(m[3], 10) || 0 : 0;
+    const seconds = m[4] ? parseInt(m[4], 10) || 0 : 0;
+
+    if (hours > 200) return null;
+
+    const parts = [];
+    if (hours > 0) parts.push(`${hours} hr`);
+    if (minutes > 0) parts.push(`${minutes} min`);
+    else if (hours === 0 && seconds > 0) parts.push(`${seconds} sec`);
+    return parts.length > 0 ? parts.join(" ") : null;
+  }
+
+  function extractText(val) {
+    if (!val) return null;
+    if (typeof val === "string") {
+      const cleaned = decodeEntities(val);
+      return cleaned || null;
+    }
+    if (typeof val === "number") return String(val);
+    if (Array.isArray(val)) {
+      for (const item of val) {
+        const s = extractText(item);
+        if (s) return s;
+      }
+      return null;
+    }
+    if (typeof val === "object") {
+      return extractText(val.name || val.text || val["@value"] || val.title);
+    }
+    return null;
+  }
+
+  function extractStringList(val) {
+    if (!val) return null;
+    if (typeof val === "string") return decodeEntities(val) || null;
+    if (Array.isArray(val)) {
+      const list = val.map((item) => extractText(item)).filter(Boolean);
+      return list.length > 0 ? list.join(", ") : null;
+    }
+    return extractText(val);
+  }
+
+  function extractYield(val) {
+    if (!val) return null;
+    if (typeof val === "number") return `${val} servings`;
+    if (typeof val === "string") return decodeEntities(val) || null;
+    if (Array.isArray(val)) {
+      const strings = val.map((item) => extractText(item)).filter(Boolean);
+      const descriptive = strings.find((s) => /[a-zA-Z]/.test(s));
+      return descriptive || strings[0] || null;
+    }
+    return extractText(val);
+  }
+
+  function extractAuthor(val) {
+    if (!val) return null;
+    if (typeof val === "string") return decodeEntities(val) || null;
+    if (Array.isArray(val)) {
+      const names = val.map(extractAuthor).filter(Boolean);
+      return names.length > 0 ? names.join(", ") : null;
+    }
+    if (typeof val === "object") {
+      return extractText(val.name || val.author);
+    }
+    return null;
+  }
+
+  function extractImageURL(val) {
+    if (!val) return null;
+    if (typeof val === "string") return val.trim() || null;
+    if (Array.isArray(val)) {
+      const urls = val.map((item) => extractImageURL(item)).filter(Boolean);
+      if (urls.length === 0) return null;
+      const thumbRe = /-\d+x\d+\.[a-zA-Z]+$/;
+      const fullRes = urls.filter((u) => !thumbRe.test(u));
+      return fullRes.length > 0 ? fullRes[fullRes.length - 1] : urls[urls.length - 1];
+    }
+    if (typeof val === "object") {
+      return extractImageURL(val.url || val.contentUrl || val["@id"]);
+    }
+    return null;
+  }
+
+  function isSectionHeaderLine(line) {
+    const trimmed = (line || "").trim();
+    if (!trimmed || trimmed.length > 65) return false;
+    if (trimmed.endsWith(":")) return true;
+    const lower = trimmed.toLowerCase();
+    return (
+      (lower.startsWith("for the ") || lower.startsWith("for ")) &&
+      !/\d/.test(trimmed)
+    );
+  }
+
+  function cleanSectionHeader(line) {
+    return (line || "")
+      .trim()
+      .replace(/^#+/, "")
+      .replace(/:$/, "")
+      .replace(/^\*+|\*+$/g, "")
+      .trim();
+  }
+
+  function parseIngredientList(raw) {
+    const arr = Array.isArray(raw) ? raw : raw ? [raw] : [];
+    const results = [];
+    let currentSection = null;
+    for (const item of arr) {
+      const text = extractText(item);
+      if (!text) continue;
+      if (isSectionHeaderLine(text)) {
+        currentSection = cleanSectionHeader(text);
+      } else {
+        results.push({ text, section: currentSection });
+      }
+    }
+    return results;
+  }
+
+  function cleanStepPrefix(line) {
+    return (line || "")
+      .replace(/^(?:step\s*\d+[\s:.\-]*|\d+[\s.\)\-]+)\s*/i, "")
+      .trim();
+  }
+
+  function splitNumberedSteps(text) {
+    if (!text || typeof text !== "string") return [];
+    const lines = text
+      .split(/\r?\n+/)
+      .map((l) => cleanStepPrefix(decodeEntities(l)))
+      .filter(Boolean);
+    return lines.length > 0 ? lines : [cleanStepPrefix(decodeEntities(text))].filter(Boolean);
+  }
+
+  function parseInstructions(raw) {
+    const results = [];
+    let stepNum = 1;
+
+    function appendStep(text, title, section) {
+      const cleaned = cleanStepPrefix(decodeEntities(text));
+      if (!cleaned) return;
+      const cleanTitle = title ? decodeEntities(title).trim() : null;
+      const isGenericStepTitle = cleanTitle
+        ? /^(?:step\s*#?\s*\d+|\d+)[\s:.\-)*]*$/i.test(cleanTitle)
+        : false;
+      const finalTitle =
+        cleanTitle &&
+        !isGenericStepTitle &&
+        !cleaned.toLowerCase().startsWith(cleanTitle.toLowerCase())
+          ? cleanTitle
+          : null;
+      results.push({
+        stepNumber: stepNum++,
+        title: finalTitle || null,
+        text: cleaned,
+        section: section || null,
+      });
+    }
+
+    function walk(node, section) {
+      if (!node) return;
+      if (typeof node === "string") {
+        splitNumberedSteps(node).forEach((s) => appendStep(s, null, section));
+        return;
+      }
+      if (Array.isArray(node)) {
+        node.forEach((n) => walk(n, section));
+        return;
+      }
+      if (typeof node === "object") {
+        const typeStr = extractText(node["@type"]) || "";
+        if (typeStr.toLowerCase().includes("howtosection")) {
+          const secName = extractText(node.name) || section;
+          walk(node.itemListElement || node.steps || node.text, secName);
+          return;
+        }
+        if (node.itemListElement) {
+          walk(node.itemListElement, extractText(node.name) || section);
+          return;
+        }
+        const text = extractText(node.text || node.description || node.name);
+        const name = extractText(node.name);
+        if (text) {
+          appendStep(text, name !== text ? name : null, section);
+        }
+      }
+    }
+
+    walk(raw, null);
+    return results;
+  }
+
+  function parseNutrition(raw) {
+    if (!raw || typeof raw !== "object") return null;
+    const mapping = [
+      ["calories", "Calories"],
+      ["carbohydrateContent", "Carbs"],
+      ["proteinContent", "Protein"],
+      ["fatContent", "Fat"],
+      ["saturatedFatContent", "Saturated Fat"],
+      ["fiberContent", "Fiber"],
+      ["sugarContent", "Sugar"],
+      ["sodiumContent", "Sodium"],
+      ["servingSize", "Serving Size"],
+    ];
+    const out = {};
+    for (const [k, label] of mapping) {
+      const v = extractText(raw[k]);
+      if (v) out[label] = v;
+    }
+    return Object.keys(out).length > 0 ? out : null;
+  }
+
+  function isRecipeType(typeVal) {
+    if (!typeVal) return false;
+    if (typeof typeVal === "string") {
+      const lower = typeVal.toLowerCase();
+      return (
+        lower === "recipe" ||
+        lower.endsWith("/recipe") ||
+        lower.endsWith(":recipe") ||
+        lower.endsWith("#recipe")
+      );
+    }
+    if (Array.isArray(typeVal)) {
+      return typeVal.some(isRecipeType);
+    }
+    return false;
+  }
+
+  function findRecipeObjects(node, out) {
+    if (!node) return;
+    if (Array.isArray(node)) {
+      node.forEach((item) => findRecipeObjects(item, out));
+      return;
+    }
+    if (typeof node === "object") {
+      if (isRecipeType(node["@type"])) {
+        out.push(node);
+      }
+      if (Array.isArray(node["@graph"])) {
+        findRecipeObjects(node["@graph"], out);
+      }
+      for (const [k, v] of Object.entries(node)) {
+        if (k !== "@graph" && v && typeof v === "object") {
+          findRecipeObjects(v, out);
+        }
+      }
+    }
+  }
+
+  // Tier 1: JSON-LD
+  const scripts = document.querySelectorAll('script[type*="ld+json"]');
+  const candidates = [];
+  scripts.forEach((s) => {
+    const raw = (s.textContent || "").trim();
+    if (!raw) return;
+    try {
+      const parsed = JSON.parse(raw);
+      findRecipeObjects(parsed, candidates);
+    } catch {
+      // Try cleaning control chars
+      try {
+        const cleaned = raw.replace(/[\u0000-\u001F]+/g, " ");
+        findRecipeObjects(JSON.parse(cleaned), candidates);
+      } catch {}
+    }
+  });
+
+  for (const obj of candidates) {
+    const title = extractText(obj.name || obj.headline) || document.title || "Recipe";
+    const ingredients = parseIngredientList(obj.recipeIngredient || obj.ingredients);
+    const instructions = parseInstructions(obj.recipeInstructions);
+
+    if (ingredients.length > 0 || instructions.length > 0) {
+      return {
+        title,
+        description: extractText(obj.description),
+        imageUrl: extractImageURL(obj.image || obj.thumbnailUrl),
+        author: extractAuthor(obj.author || obj.creator),
+        sourceUrl: window.location.href,
+        yield: extractYield(obj.recipeYield || obj.yield),
+        prepTime: formatISODuration(extractText(obj.prepTime)),
+        cookTime: formatISODuration(extractText(obj.cookTime)),
+        totalTime: formatISODuration(extractText(obj.totalTime)),
+        category: extractStringList(obj.recipeCategory),
+        cuisine: extractStringList(obj.recipeCuisine),
+        ingredients,
+        instructions,
+        nutrition: parseNutrition(obj.nutrition),
+      };
+    }
+  }
+
+  // Tier 2: Microdata
+  const microRoot = document.querySelector('[itemtype*="schema.org/Recipe" i]');
+  if (microRoot) {
+    const getProp = (prop) => {
+      const el = microRoot.querySelector(`[itemprop="${prop}"]`);
+      if (!el) return null;
+      return (
+        el.getAttribute("content") ||
+        el.getAttribute("datetime") ||
+        decodeEntities(el.textContent)
+      );
+    };
+    const ingEls = microRoot.querySelectorAll(
+      '[itemprop="recipeIngredient"], [itemprop="ingredients"]'
+    );
+    const ingredients = Array.from(ingEls)
+      .map((el) => decodeEntities(el.textContent))
+      .filter(Boolean)
+      .map((text) => ({ text, section: null }));
+
+    const instEls = microRoot.querySelectorAll('[itemprop="recipeInstructions"]');
+    const instructions = [];
+    let stepNum = 1;
+    instEls.forEach((el) => {
+      const stepItems = el.querySelectorAll("li, p, [itemprop='step'], [itemprop='text']");
+      if (stepItems.length > 0) {
+        stepItems.forEach((li) => {
+          const t = cleanStepPrefix(decodeEntities(li.textContent));
+          if (t) instructions.push({ stepNumber: stepNum++, title: null, text: t, section: null });
+        });
+      } else {
+        splitNumberedSteps(el.textContent).forEach((t) => {
+          instructions.push({ stepNumber: stepNum++, title: null, text: t, section: null });
+        });
+      }
+    });
+
+    if (ingredients.length >= 2 && instructions.length >= 1) {
+      return {
+        title: getProp("name") || document.title || "Recipe",
+        description: getProp("description"),
+        imageUrl: null,
+        author: getProp("author"),
+        sourceUrl: window.location.href,
+        yield: getProp("recipeYield"),
+        prepTime: formatISODuration(getProp("prepTime")),
+        cookTime: formatISODuration(getProp("cookTime")),
+        totalTime: formatISODuration(getProp("totalTime")),
+        category: getProp("recipeCategory"),
+        cuisine: getProp("recipeCuisine"),
+        ingredients,
+        instructions,
+        nutrition: null,
+      };
+    }
+  }
+
+  // Tier 3: Common Recipe Plugin DOM Classes (WP Recipe Maker, Tasty, Create, Mediavine)
+  const ingSelectors = [
+    ".wprm-recipe-ingredient",
+    ".tasty-recipes-ingredients li",
+    ".tasty-recipe-ingredients li",
+    ".mv-create-ingredients li",
+    ".ersIngredients li",
+    ".recipe-ingredients li",
+    '[class*="recipe-ingredient"] li',
+  ];
+  const stepSelectors = [
+    ".wprm-recipe-instruction-text",
+    ".wprm-recipe-instruction",
+    ".tasty-recipes-instructions li",
+    ".tasty-recipe-instructions li",
+    ".mv-create-instructions li",
+    ".ersInstructions li",
+    ".recipe-instructions li",
+    '[class*="recipe-instruction"] li',
+  ];
+
+  let domIngs = [];
+  const wprmGroups = document.querySelectorAll(".wprm-recipe-ingredient-group");
+  if (wprmGroups.length > 0) {
+    wprmGroups.forEach((group) => {
+      const groupNameEl = group.querySelector(".wprm-recipe-group-name");
+      const section = groupNameEl ? cleanSectionHeader(decodeEntities(groupNameEl.textContent)) : null;
+      group.querySelectorAll(".wprm-recipe-ingredient").forEach((el) => {
+        const text = decodeEntities(el.textContent);
+        if (text) domIngs.push({ text, section });
+      });
+    });
+  }
+  if (domIngs.length < 2) {
+    for (const sel of ingSelectors) {
+      const els = document.querySelectorAll(sel);
+      if (els.length >= 2) {
+        domIngs = Array.from(els)
+          .map((el) => decodeEntities(el.textContent))
+          .filter(Boolean)
+          .map((text) => ({ text, section: null }));
+        if (domIngs.length >= 2) break;
+      }
+    }
+  }
+
+  let domSteps = [];
+  for (const sel of stepSelectors) {
+    const els = document.querySelectorAll(sel);
+    if (els.length >= 1) {
+      let stepNum = 1;
+      domSteps = Array.from(els)
+        .map((el) => cleanStepPrefix(decodeEntities(el.textContent)))
+        .filter(Boolean)
+        .map((text) => ({ stepNumber: stepNum++, title: null, text, section: null }));
+      if (domSteps.length >= 1) break;
+    }
+  }
+
+  if (domIngs.length >= 2 && domSteps.length >= 1) {
+    const titleEl = document.querySelector(
+      ".wprm-recipe-name, .tasty-recipes-title, .mv-create-title, h1"
+    );
+    const summaryEl = document.querySelector(
+      ".wprm-recipe-summary, .tasty-recipes-description"
+    );
+    return {
+      title: (titleEl && decodeEntities(titleEl.textContent)) || document.title || "Recipe",
+      description: (summaryEl && decodeEntities(summaryEl.textContent)) || null,
+      imageUrl: null,
+      author: null,
+      sourceUrl: window.location.href,
+      yield: null,
+      prepTime: null,
+      cookTime: null,
+      totalTime: null,
+      category: null,
+      cuisine: null,
+      ingredients: domIngs,
+      instructions: domSteps,
+      nutrition: null,
+    };
+  }
+
+  return null;
+}
+
 init();
+
+

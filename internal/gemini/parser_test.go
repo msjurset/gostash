@@ -66,6 +66,35 @@ func TestParse(t *testing.T) {
 			wantTranscript: "",
 		},
 		{
+			name: "multi-line recipe notes before transcript",
+			raw: "TITLE: Brown Butter Sage Gnocchi (Bon Appétit)\n" +
+				"NOTES: Pillowy potato gnocchi tossed in nutty brown butter and crispy sage leaves.\n" +
+				"Prep Time: 20 mins\n" +
+				"Cook Time: 10 mins\n" +
+				"Servings: 4 servings\n\n" +
+				"Ingredients:\n" +
+				"- 1 lb potato gnocchi\n" +
+				"- 4 tbsp unsalted butter\n" +
+				"- 12 fresh sage leaves\n\n" +
+				"Instructions:\n" +
+				"1. Boil gnocchi in salted water until they float.\n" +
+				"2. Melt butter with sage leaves until browned, then toss with gnocchi.\n" +
+				"TRANSCRIPT: Brown Butter Sage Gnocchi\nServes 4\n1 lb potato gnocchi...",
+			wantTitle: "Brown Butter Sage Gnocchi (Bon Appétit)",
+			wantNotes: "Pillowy potato gnocchi tossed in nutty brown butter and crispy sage leaves.\n" +
+				"Prep Time: 20 mins\n" +
+				"Cook Time: 10 mins\n" +
+				"Servings: 4 servings\n\n" +
+				"Ingredients:\n" +
+				"- 1 lb potato gnocchi\n" +
+				"- 4 tbsp unsalted butter\n" +
+				"- 12 fresh sage leaves\n\n" +
+				"Instructions:\n" +
+				"1. Boil gnocchi in salted water until they float.\n" +
+				"2. Melt butter with sage leaves until browned, then toss with gnocchi.",
+			wantTranscript: "Brown Butter Sage Gnocchi\nServes 4\n1 lb potato gnocchi...",
+		},
+		{
 			// Known Swift parser behavior we're matching: extractValue
 			// trims trailing `*_` characters from the value, which loses
 			// the closing marker of an italic scientific name. Leading

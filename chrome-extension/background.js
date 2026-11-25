@@ -32,48 +32,80 @@ function sendNativeMessage(message) {
 // re-registration won't fail with "duplicate id" — the previous
 // state matters for what the user sees, but our authoritative
 // state is whatever we register here.
-function registerContextMenus() {
-  chrome.contextMenus.removeAll(() => {
-    chrome.contextMenus.create({
-      id: "stash-page",
-      title: "Stash This Page",
-      contexts: ["page"],
-    });
-    
-    // Single triage item that we dynamically relabel
-    chrome.contextMenus.create({
-      id: "triage-later",
-      title: "Read Later",
-      contexts: ["page", "link", "video"],
-    });
+let contextMenuRegistrationInFlight = false;
 
-    chrome.contextMenus.create({
-      id: "stash-link",
-      title: "Stash This Link",
-      contexts: ["link"],
-    });
-    chrome.contextMenus.create({
-      id: "stash-selection",
-      title: "Stash Selected Text",
-      contexts: ["selection"],
-    });
-    // Right-click on an <img> → fetch the image bytes and stash
-    // it as a file (image-typed) item. Different from "Stash
-    // This Link" because the IMAGE shows up in the stash, not
-    // just a URL.
-    chrome.contextMenus.create({
-      id: "stash-image",
-      title: "Stash This Image",
-      contexts: ["image"],
-    });
-    // Right-click on a non-link, non-image part of the page →
-    // opens the file picker so the user can grab embedded
-    // images and linked files from this page in one go.
-    chrome.contextMenus.create({
-      id: "stash-files-from-page",
-      title: "Stash Files from Page…",
-      contexts: ["page"],
-    });
+function ignoreContextMenuError() {
+  void chrome.runtime.lastError;
+}
+
+function registerContextMenus() {
+  if (contextMenuRegistrationInFlight) return;
+  contextMenuRegistrationInFlight = true;
+
+  chrome.contextMenus.removeAll(() => {
+    void chrome.runtime.lastError;
+    try {
+      chrome.contextMenus.create(
+        {
+          id: "stash-page",
+          title: "Stash This Page",
+          contexts: ["page"],
+        },
+        ignoreContextMenuError
+      );
+
+      // Single triage item that we dynamically relabel
+      chrome.contextMenus.create(
+        {
+          id: "triage-later",
+          title: "Read Later",
+          contexts: ["page", "link", "video"],
+        },
+        ignoreContextMenuError
+      );
+
+      chrome.contextMenus.create(
+        {
+          id: "stash-link",
+          title: "Stash This Link",
+          contexts: ["link"],
+        },
+        ignoreContextMenuError
+      );
+      chrome.contextMenus.create(
+        {
+          id: "stash-selection",
+          title: "Stash Selected Text",
+          contexts: ["selection"],
+        },
+        ignoreContextMenuError
+      );
+      // Right-click on an <img> → fetch the image bytes and stash
+      // it as a file (image-typed) item. Different from "Stash
+      // This Link" because the IMAGE shows up in the stash, not
+      // just a URL.
+      chrome.contextMenus.create(
+        {
+          id: "stash-image",
+          title: "Stash This Image",
+          contexts: ["image"],
+        },
+        ignoreContextMenuError
+      );
+      // Right-click on a non-link, non-image part of the page →
+      // opens the file picker so the user can grab embedded
+      // images and linked files from this page in one go.
+      chrome.contextMenus.create(
+        {
+          id: "stash-files-from-page",
+          title: "Stash Files from Page…",
+          contexts: ["page"],
+        },
+        ignoreContextMenuError
+      );
+    } finally {
+      contextMenuRegistrationInFlight = false;
+    }
   });
 }
 chrome.runtime.onInstalled.addListener(registerContextMenus);
@@ -808,9 +840,13 @@ chrome.omnibox.onInputEntered.addListener(async (text, disposition) => {
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (message.type === "context_menu_target") {
     const isVideo = looksLikeVideo(message.url);
-    chrome.contextMenus.update("triage-later", {
-      title: isVideo ? "Watch Later" : "Read Later",
-    });
+    chrome.contextMenus.update(
+      "triage-later",
+      {
+        title: isVideo ? "Watch Later" : "Read Later",
+      },
+      ignoreContextMenuError
+    );
     return;
   }
   if (message.type === "scrape_dom") {
@@ -861,7 +897,83 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
   }
+  if (message.type === "set_cooking_session") {
+    handleSetCookingSession(Boolean(message.active), sender)
+      .then(sendResponse)
+      .catch((err) => sendResponse({ ok: false, error: err.message }));
+    return true;
+  }
 });
+
+// Tracks tabs currently running an active Cooking Assistant Wizard session
+// and the original window state before entering fullscreen so we can restore
+// both window state and screen sleep when the wizard is dismissed or the tab closes.
+const activeCookingTabs = new Map();
+
+async function handleSetCookingSession(active, sender) {
+  const tabId = sender && sender.tab ? sender.tab.id : null;
+  const winId = sender && sender.tab ? sender.tab.windowId : null;
+
+  if (active) {
+    if (chrome.power && typeof chrome.power.requestKeepAwake === "function") {
+      chrome.power.requestKeepAwake("display");
+    }
+    let previousWindowState = "normal";
+    if (winId !== null) {
+      try {
+        const win = await chrome.windows.get(winId);
+        if (win && win.state) {
+          previousWindowState = win.state;
+        }
+        if (win && win.state !== "fullscreen") {
+          await chrome.windows.update(winId, { state: "fullscreen" });
+        }
+      } catch {}
+    }
+    if (tabId !== null) {
+      const existing = activeCookingTabs.get(tabId);
+      activeCookingTabs.set(tabId, {
+        windowId: winId,
+        previousWindowState: existing ? existing.previousWindowState : previousWindowState,
+      });
+    }
+    return { ok: true, active: true };
+  } else {
+    let saved = null;
+    if (tabId !== null) {
+      saved = activeCookingTabs.get(tabId) || null;
+      activeCookingTabs.delete(tabId);
+    }
+    if (activeCookingTabs.size === 0 && chrome.power && typeof chrome.power.releaseKeepAwake === "function") {
+      chrome.power.releaseKeepAwake();
+    }
+    const targetWinId = (saved && saved.windowId) || winId;
+    if (targetWinId !== null) {
+      try {
+        const win = await chrome.windows.get(targetWinId);
+        if (win && win.state === "fullscreen") {
+          const restoreState =
+            saved && saved.previousWindowState && saved.previousWindowState !== "fullscreen"
+              ? saved.previousWindowState
+              : "normal";
+          await chrome.windows.update(targetWinId, { state: restoreState });
+        }
+      } catch {}
+    }
+    return { ok: true, active: false };
+  }
+}
+
+if (chrome.tabs && chrome.tabs.onRemoved) {
+  chrome.tabs.onRemoved.addListener((tabId) => {
+    if (activeCookingTabs.has(tabId)) {
+      activeCookingTabs.delete(tabId);
+      if (activeCookingTabs.size === 0 && chrome.power && typeof chrome.power.releaseKeepAwake === "function") {
+        chrome.power.releaseKeepAwake();
+      }
+    }
+  });
+}
 
 async function fetchThumbDataURL(url) {
   let res;

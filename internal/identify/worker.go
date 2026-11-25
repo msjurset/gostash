@@ -37,6 +37,7 @@ package identify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -393,6 +394,22 @@ func (w *Worker) processOne(ctx context.Context, item *model.Item, key string) e
 	if result.Transcript != "" && item.ExtractedText == "" {
 		item.ExtractedText = result.Transcript
 		changed = true
+	}
+	if item.Recipe() == nil {
+		if rec := model.ExtractOrLoadRecipe(item, ""); rec.HasContent() {
+			var metaMap map[string]any
+			if len(item.Metadata) > 0 {
+				_ = json.Unmarshal(item.Metadata, &metaMap)
+			}
+			if metaMap == nil {
+				metaMap = make(map[string]any)
+			}
+			metaMap["recipe"] = rec
+			if rawMeta, err := json.Marshal(metaMap); err == nil {
+				item.Metadata = rawMeta
+				changed = true
+			}
+		}
 	}
 	if changed {
 		if err := w.store.UpdateItem(ctx, item); err != nil {

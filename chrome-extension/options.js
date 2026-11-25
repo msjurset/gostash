@@ -153,3 +153,106 @@ async function load() {
 }
 
 load();
+
+// --- Cooking Assistant Voice Settings ---
+
+const voiceSelect = document.getElementById("cooking-voice-select");
+const testVoiceBtn = document.getElementById("test-voice-btn");
+const autoSpeakCb = document.getElementById("cooking-auto-speak");
+
+let savedVoiceURI = "default";
+
+function populateVoiceOptions() {
+  if (!voiceSelect || typeof window.speechSynthesis === "undefined") return;
+  const voices = window.speechSynthesis
+    .getVoices()
+    .filter((v) => !v.lang || v.lang.toLowerCase().startsWith("en"))
+    .sort((a, b) => a.name.localeCompare(b.name));
+
+  voiceSelect.innerHTML = "";
+  const defOpt = document.createElement("option");
+  defOpt.value = "default";
+  defOpt.textContent = "System Default (or Premium/Enhanced)";
+  voiceSelect.appendChild(defOpt);
+
+  for (const v of voices) {
+    const opt = document.createElement("option");
+    opt.value = v.voiceURI;
+    const qualityTag = v.localService ? "Local" : "Network";
+    opt.textContent = `${v.name} (${v.lang || "en"} · ${qualityTag})`;
+    voiceSelect.appendChild(opt);
+  }
+
+  voiceSelect.value = voices.some((v) => v.voiceURI === savedVoiceURI)
+    ? savedVoiceURI
+    : "default";
+}
+
+function resolvePreferredVoice(voiceURI) {
+  if (typeof window.speechSynthesis === "undefined") return null;
+  const voices = window.speechSynthesis.getVoices();
+  if (voiceURI && voiceURI !== "default") {
+    const match = voices.find((v) => v.voiceURI === voiceURI || v.name === voiceURI);
+    if (match) return match;
+  }
+  const enVoices = voices.filter((v) => v.lang && v.lang.toLowerCase().startsWith("en"));
+  return (
+    enVoices.find((v) => /premium|enhanced|natural|ava|samantha|alex/i.test(v.name)) ||
+    enVoices.find((v) => v.default) ||
+    enVoices[0] ||
+    null
+  );
+}
+
+async function initVoiceSettings() {
+  try {
+    const syncData = await chrome.storage.sync.get(["cookingVoiceURI", "cookingAutoSpeak"]);
+    const localData = await chrome.storage.local.get(["cookingVoiceURI", "cookingAutoSpeak"]);
+    savedVoiceURI = syncData.cookingVoiceURI || localData.cookingVoiceURI || "default";
+    const autoSpeak =
+      syncData.cookingAutoSpeak !== undefined
+        ? !!syncData.cookingAutoSpeak
+        : !!localData.cookingAutoSpeak;
+    if (autoSpeakCb) autoSpeakCb.checked = autoSpeak;
+  } catch {}
+
+  populateVoiceOptions();
+  if (typeof window.speechSynthesis !== "undefined") {
+    window.speechSynthesis.onvoiceschanged = populateVoiceOptions;
+  }
+
+  if (voiceSelect) {
+    voiceSelect.addEventListener("change", async () => {
+      savedVoiceURI = voiceSelect.value || "default";
+      try {
+        await chrome.storage.sync.set({ cookingVoiceURI: savedVoiceURI });
+        await chrome.storage.local.set({ cookingVoiceURI: savedVoiceURI });
+      } catch {}
+    });
+  }
+
+  if (autoSpeakCb) {
+    autoSpeakCb.addEventListener("change", async () => {
+      const val = !!autoSpeakCb.checked;
+      try {
+        await chrome.storage.sync.set({ cookingAutoSpeak: val });
+        await chrome.storage.local.set({ cookingAutoSpeak: val });
+      } catch {}
+    });
+  }
+
+  if (testVoiceBtn) {
+    testVoiceBtn.addEventListener("click", () => {
+      if (typeof window.speechSynthesis === "undefined") return;
+      window.speechSynthesis.cancel();
+      const utter = new SpeechSynthesisUtterance(
+        "Step 1. Preheat the oven and prepare your ingredients."
+      );
+      const chosen = resolvePreferredVoice(savedVoiceURI);
+      if (chosen) utter.voice = chosen;
+      window.speechSynthesis.speak(utter);
+    });
+  }
+}
+
+initVoiceSettings();

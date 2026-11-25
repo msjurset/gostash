@@ -384,6 +384,15 @@ func (s *Server) handleCaptureMultipart(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
+	// If the captured item's notes or OCR text contain a structured recipe
+	// (e.g., from Capture & Identify on a cookbook or magazine page) and no
+	// recipe metadata is attached yet, deterministically populate metadata.recipe.
+	if item.Recipe() == nil {
+		if rec := model.ExtractOrLoadRecipe(item, ""); rec.HasContent() {
+			item.Metadata = mergeMetadataJSON(item.Metadata, map[string]any{"recipe": rec})
+		}
+	}
+
 	var postSave func()
 	if s.ApplyRules != nil {
 		var skip bool

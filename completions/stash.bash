@@ -2,7 +2,7 @@ _stash() {
     local cur prev words cword
     _init_completion || return
 
-    local commands="add search find list show edit delete archive unarchive open copy log tag-log shell-init link unlink import bulk stats check dupes backup restore refresh chrome-host rules tag collection ui man help"
+    local commands="add search find list show edit delete archive unarchive open copy cook log tag-log shell-init link unlink import bulk stats check dupes backup restore refresh chrome-host rules tag collection ui man help"
     local global_flags="--help --version --json --db"
 
     if [[ $cword -eq 1 ]]; then
@@ -94,6 +94,11 @@ _stash() {
     delete)
         if [[ "$cur" == -* ]]; then
             COMPREPLY=($(compgen -W "--yes -y --help" -- "$cur"))
+        fi
+        ;;
+    cook)
+        if [[ "$cur" == -* ]]; then
+            COMPREPLY=($(compgen -W "--help" -- "$cur"))
         fi
         ;;
     link)

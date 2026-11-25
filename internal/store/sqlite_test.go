@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 
@@ -528,10 +529,10 @@ func TestListItemsRegex(t *testing.T) {
 	}
 
 	// Compose with another filter (URL pattern + tag would shrink further;
-	// here just verify regex is matched against URL too).
+	// here just verify regex is matched against URL too, including ^ anchor).
 	items, err = s.ListItems(ctx, model.ItemFilter{
 		Limit: 100,
-		Regex: `python\.org`,
+		Regex: `^https://docs\.python\.org`,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -570,22 +571,15 @@ func TestListItemsRegexLimitPostFilter(t *testing.T) {
 		it.UpdatedAt = it.CreatedAt
 		return it
 	}
-	rows := []*model.Item{
-		// Newest first by created_at descending — the SQL LIMIT
-		// without our fix would have returned the first 3 of these.
-		mk("01N1", "newest 1", 1),
-		mk("01N2", "newest 2", 2),
-		mk("01N3", "newest 3", 3),
-		mk("01N4", "newest 4", 4),
-		mk("01N5", "newest 5", 5),
-		mk("01N6", "newest 6", 6),
-		mk("01N7", "newest 7", 7),
-		mk("01N8", "newest 8", 8),
-		// Both matches sit at the OLDEST end. Without the fix they
-		// would have been excluded by an early SQL LIMIT 3.
+	var rows []*model.Item
+	for i := 1; i <= 55; i++ {
+		rows = append(rows, mk(fmt.Sprintf("01N%02d", i), fmt.Sprintf("newest %d", i), i))
+	}
+	// Both matches sit beyond the 50-row default SQL limit at the OLDEST end.
+	rows = append(rows,
 		mk("01M1", "github older A", 100),
 		mk("01M2", "github older B", 200),
-	}
+	)
 	for _, it := range rows {
 		if err := s.CreateItem(ctx, it); err != nil {
 			t.Fatal(err)

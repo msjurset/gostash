@@ -24,6 +24,7 @@ Inline filter tokens you can type in the search box:
 
   #tagname        Match items carrying that tag
   type:url        URL items only (alias: type:link)
+  type:recipe     Recipe items only
   type:snippet    Snippets only (or type:file, type:image, type:email)
   example.com     Any token matches against the domain too
   !youtube        Exclude lines containing "youtube"
@@ -31,7 +32,7 @@ Inline filter tokens you can type in the search box:
 
 Default action on Enter is to open the item (URL in the default
 browser, file/image/email in their default app, snippet in $PAGER).
-Other actions: --action copy-url, copy-id, edit, delete, print-id,
+Other actions: --action cook, copy-url, copy-id, edit, delete, print-id,
 print-json.
 
 Filter flags (--type, --tag, --exclude-tag, --untagged, --collection,
@@ -41,6 +42,7 @@ fuzzy-narrow client-side.
 
 Keybinds inside the picker:
   Enter        run the selected action and exit
+  Ctrl-K       open the interactive Cooking Assistant Wizard for the recipe
   Ctrl-Y       copy the item's URL (or extracted text) to the clipboard
   Alt-I        copy the item's full ID to the clipboard
   Ctrl-T       open a tag picker; pick one to filter the list to it
@@ -56,7 +58,7 @@ Keybinds inside the picker:
 
 func init() {
 	addSearchFilterFlags(findCmd)
-	findCmd.Flags().String("action", "open", "Action on Enter: open, copy-url, copy-id, edit, delete, print-id, print-json")
+	findCmd.Flags().String("action", "open", "Action on Enter: open, cook, copy-url, copy-id, edit, delete, print-id, print-json")
 	rootCmd.AddCommand(findCmd)
 }
 
@@ -129,6 +131,7 @@ func runFind(cmd *cobra.Command, args []string) error {
 		// Initial load via reload-on-start so the same code path
 		// drives both first paint and mid-flight refreshes.
 		"--bind", `start:reload(` + reloadCmd + `)`,
+		"--bind", `ctrl-k:execute($STASH_BIN cook {1})`,
 		"--bind", `ctrl-y:execute-silent($STASH_BIN copy {1} --field url)`,
 		"--bind", `alt-i:execute-silent($STASH_BIN copy {1} --field id)`,
 		"--bind", `ctrl-t:execute(` + tagPick + `)+reload(` + reloadCmd + `)`,
@@ -142,6 +145,7 @@ func runFind(cmd *cobra.Command, args []string) error {
 		"STASH_BIN="+selfPath,
 		"STASH_STATE="+statePath,
 		"STASH_PICK="+pickFile,
+		"STASH_FORCE_MD=1",
 	)
 	var out bytes.Buffer
 	fzfCmd.Stdout = &out
@@ -206,6 +210,13 @@ func formatFindLine(item *model.Item) string {
 	}
 	domain := urlHostForFind(item.URL)
 	typeTokens := typeTokensForFind(item.Type)
+	if item.IsRecipe() {
+		if typeTokens != "" {
+			typeTokens += " type:recipe"
+		} else {
+			typeTokens = "type:recipe"
+		}
+	}
 
 	visible := letter + "  " + title
 	if tags != "" {
@@ -317,7 +328,7 @@ func buildFindHeader(filter model.ItemFilter, count int) string {
 	if filter.OnlyArchived {
 		parts = append(parts, "archived")
 	}
-	const hints = "?: preview · ⌃Y: copy URL · ⌥I: copy ID · ⌃T: pick tag · ⌥R: reset"
+	const hints = "?: preview · ⌃K: cook · ⌃Y: copy URL · ⌥I: copy ID · ⌃T: pick tag · ⌥R: reset"
 	prefix := ""
 	if count >= 0 {
 		prefix = fmt.Sprintf("%d items · ", count)
@@ -388,6 +399,8 @@ func runFindAction(itemID, action string) error {
 	switch action {
 	case "", "open":
 		return runOpen(openCmd, []string{itemID})
+	case "cook":
+		return execSelf("cook", itemID)
 	case "edit":
 		return execSelf("edit", itemID)
 	case "delete":

@@ -14,6 +14,7 @@ _stash() {
         'unarchive:Restore an archived item'
         'open:Open a stashed item in its default application'
         'copy:Copy a field of a stashed item to the clipboard'
+        'cook:Launch the interactive Cooking Assistant Wizard for a recipe item'
         'log:Show recent capture activity (rules, captures, errors)'
         'tag-log:Show recent manual tag activity'
         'shell-init:Print shell function + keybind for stash find integration'
@@ -203,7 +204,7 @@ _stash() {
                 '(- *)--help[Show help]' \
                 '--shell=[Target shell]:shell:(zsh bash)'
             ;;
-        show|delete|open|refresh)
+        show|delete|open|cook|refresh)
             _arguments \
                 '(- *)--help[Show help]' \
                 '1:id:'

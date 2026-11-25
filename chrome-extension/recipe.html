@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stash Recipe Card &amp; Cooking Assistant</title>
+  <link rel="stylesheet" href="recipe.css">
+</head>
+<body>
+  <div id="app">
+    <!-- Top Navigation Bar -->
+    <header class="topbar no-print">
+      <div class="topbar-left">
+        <span class="brand-badge">🍴 Stash Recipe</span>
+        <a id="source-link" class="source-link hidden" href="#" target="_blank" rel="noopener">Original Page ↗</a>
+      </div>
+      <div class="topbar-actions">
+        <button id="stash-recipe-btn" class="toolbar-btn stash hidden" type="button">+ Stash Recipe</button>
+        <button id="copy-ingredients-btn" class="toolbar-btn" type="button">Copy Ingredients</button>
+        <button id="copy-markdown-btn" class="toolbar-btn" type="button">Copy Markdown</button>
+        <button id="print-btn" class="toolbar-btn" type="button">Print</button>
+        <button id="toggle-mode-btn" class="toolbar-btn primary" type="button">🔥 Start Cooking</button>
+      </div>
+    </header>
+
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- RECIPE CARD VIEW -->
+    <main id="card-view" class="card-container">
+      <section class="recipe-card">
+        <div class="recipe-hero">
+          <div class="recipe-hero-text">
+            <div id="recipe-badges" class="recipe-badges"></div>
+            <h1 id="recipe-title" class="recipe-title">Loading Recipe…</h1>
+            <div id="recipe-byline" class="recipe-byline"></div>
+            <p id="recipe-description" class="recipe-description hidden"></p>
+          </div>
+          <img id="recipe-image" class="recipe-image hidden" alt="Recipe photo">
+        </div>
+
+        <div id="recipe-meta-bar" class="recipe-meta-bar hidden"></div>
+
+        <div class="recipe-columns">
+          <!-- Left Column: Ingredients + Nutrition -->
+          <aside class="ingredients-column">
+            <div class="section-header-row">
+              <h2>Ingredients <span id="ingredients-count" class="count-pill">0</span></h2>
+              <button id="reset-checks-btn" class="text-btn hidden" type="button">Reset</button>
+            </div>
+            <div id="ingredients-list" class="ingredients-list"></div>
+
+            <div id="nutrition-section" class="nutrition-section hidden">
+              <h3>Nutrition</h3>
+              <div id="nutrition-grid" class="nutrition-grid"></div>
+            </div>
+
+            <div id="cook-log-section" class="cook-log-section hidden">
+              <div class="cook-log-header">
+                <h3>Cook Log <span id="cook-log-count" class="count-pill">0</span></h3>
+              </div>
+              <div id="cook-log-list" class="cook-log-list"></div>
+            </div>
+          </aside>
+
+          <!-- Right Column: Instructions -->
+          <section class="instructions-column">
+            <div class="section-header-row">
+              <h2>Instructions <span id="instructions-count" class="count-pill">0</span></h2>
+            </div>
+            <div id="instructions-list" class="instructions-list"></div>
+          </section>
+        </div>
+      </section>
+    </main>
+
+    <!-- COOKING ASSISTANT WIZARD VIEW -->
+    <section id="wizard-view" class="wizard-container hidden">
+      <div class="wizard-progress-header">
+        <div class="wizard-progress-info">
+          <span id="wizard-step-counter" class="wizard-step-counter">Step 1 of 1</span>
+          <span id="wizard-progress-pct" class="wizard-progress-pct">100%</span>
+        </div>
+        <div class="wizard-progress-track">
+          <div id="wizard-progress-fill" class="wizard-progress-fill"></div>
+        </div>
+      </div>
+
+      <div class="wizard-body">
+        <!-- Pinned Ingredients Sidebar -->
+        <aside class="wizard-sidebar">
+          <div class="wizard-sidebar-header">
+            <h3>Ingredients</h3>
+            <span id="wizard-need-now-badge" class="need-now-badge hidden">Need Now: 0</span>
+          </div>
+          <div id="wizard-ingredients-list" class="wizard-ingredients-list"></div>
+        </aside>
+
+        <!-- Active Step Stage -->
+        <div class="wizard-stage">
+          <div class="wizard-step-card">
+            <div class="wizard-step-badges">
+              <span id="wizard-step-pill" class="wizard-step-pill">STEP 1</span>
+              <span id="wizard-section-pill" class="wizard-section-pill hidden"></span>
+              <div class="wizard-voice-controls">
+                <select id="wizard-voice-select" class="wizard-voice-select" title="Select Cooking Assistant voice">
+                  <option value="default">Default Voice</option>
+                </select>
+                <button id="wizard-speak-btn" class="wizard-voice-btn" type="button" title="Read steps aloud (S)">🔊 Speak</button>
+              </div>
+            </div>
+            <h2 id="wizard-step-title" class="wizard-step-title hidden"></h2>
+            <p id="wizard-step-text" class="wizard-step-text"></p>
+
+            <div id="wizard-step-ingredients-callout" class="wizard-step-callout hidden">
+              <div class="wizard-callout-title">🔥 Ingredients for this step (click to check off)</div>
+              <div id="wizard-step-callout-list" class="wizard-callout-list"></div>
+            </div>
+
+            <div class="wizard-all-steps-preview">
+              <h4>All Steps</h4>
+              <div id="wizard-mini-steps" class="wizard-mini-steps"></div>
+            </div>
+          </div>
+
+          <div id="wizard-finish-log-box" class="wizard-finish-log-box hidden">
+            <label class="wizard-log-checkbox-row">
+              <input id="wizard-log-cooked-cb" type="checkbox" checked>
+              <span>Log recipe as cooked</span>
+            </label>
+            <div id="wizard-finish-log-details" class="wizard-log-details">
+              <div class="wizard-rating-row">
+                <span class="wizard-rating-label">Rating:</span>
+                <div id="wizard-rating-stars" class="wizard-rating-stars" role="group" aria-label="Recipe rating">
+                  <button type="button" class="star-btn" data-rating="1" title="1 star">☆</button>
+                  <button type="button" class="star-btn" data-rating="2" title="2 stars">☆</button>
+                  <button type="button" class="star-btn" data-rating="3" title="3 stars">☆</button>
+                  <button type="button" class="star-btn" data-rating="4" title="4 stars">☆</button>
+                  <button type="button" class="star-btn" data-rating="5" title="5 stars">☆</button>
+                </div>
+              </div>
+              <input id="wizard-cook-note" class="wizard-cook-note-input" type="text" placeholder="Optional cook note (e.g. doubled garlic, 5 min less)…">
+            </div>
+          </div>
+
+          <footer class="wizard-footer">
+            <button id="wizard-prev-btn" class="wizard-nav-btn" type="button">← Previous</button>
+            <div class="wizard-shortcuts-hint">
+              <span><kbd>Space</kbd> / <kbd>→</kbd> Next</span>
+              <span><kbd>Shift+Space</kbd> / <kbd>←</kbd> Prev</span>
+              <span><kbd>S</kbd> Speak</span>
+              <span><kbd>Esc</kbd> Card View</span>
+            </div>
+            <button id="wizard-next-btn" class="wizard-nav-btn primary" type="button">Next Step →</button>
+          </footer>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script src="recipe.js"></script>
+</body>
+</html>

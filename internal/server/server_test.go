@@ -214,3 +214,85 @@ func TestServerSyncUsageLogs(t *testing.T) {
 	}
 }
 
+func TestPatchItemMetadataRecipe(t *testing.T) {
+	db, err := store.NewSQLite(":memory:")
+	if err != nil {
+		t.Fatalf("failed to create memory store: %v", err)
+	}
+	t.Cleanup(func() { db.Close() })
+
+	srv := &Server{
+		Store:        db,
+		Token:        "test-token",
+		NewItemID:    func() string { return "01HTESTITEM000000000000001" },
+		NewSnippetID: func() string { return "01HTESTSNIP000000000000001" },
+	}
+	handler := srv.Handler()
+
+	// 1. Create a snippet item
+	createReq := httptest.NewRequest("POST", "/capture", bytes.NewBufferString(`{"text":"Ingredients:\n- 1 cup flour","title":"Pancake Note"}`))
+	createReq.Header.Set("Authorization", "Bearer test-token")
+	createReq.Header.Set("Content-Type", "application/json")
+	createW := httptest.NewRecorder()
+	handler.ServeHTTP(createW, createReq)
+	if createW.Code != http.StatusCreated {
+		t.Fatalf("expected 201 Created, got %d: %s", createW.Code, createW.Body.String())
+	}
+
+	// 2. PATCH metadata.recipe via /items/{id}
+	patchPayload := `{
+		"tags": ["recipe", "breakfast"],
+		"metadata": {
+			"recipe": {
+				"title": "Buttermilk Pancakes",
+				"prepTime": "10 mins",
+				"ingredients": [{"text": "1 cup flour"}],
+				"instructions": [{"stepNumber": 1, "text": "Whisk flour."}]
+			}
+		}
+	}`
+	patchReq := httptest.NewRequest("PATCH", "/items/01HTESTITEM000000000000001", bytes.NewBufferString(patchPayload))
+	patchReq.Header.Set("Authorization", "Bearer test-token")
+	patchReq.Header.Set("Content-Type", "application/json")
+	patchW := httptest.NewRecorder()
+	handler.ServeHTTP(patchW, patchReq)
+	if patchW.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK, got %d: %s", patchW.Code, patchW.Body.String())
+	}
+
+	var updated model.Item
+	if err := json.Unmarshal(patchW.Body.Bytes(), &updated); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+
+	var meta map[string]any
+	if err := json.Unmarshal(updated.Metadata, &meta); err != nil {
+		t.Fatalf("unmarshal metadata: %v", err)
+	}
+	recipeMap, ok := meta["recipe"].(map[string]any)
+	if !ok || recipeMap["title"] != "Buttermilk Pancakes" {
+		t.Fatalf("expected metadata.recipe.title == 'Buttermilk Pancakes', got %+v", meta)
+	}
+
+	// 3. Remove metadata.recipe by passing null via /api/v1/items/{id}
+	clearReq := httptest.NewRequest("PATCH", "/api/v1/items/01HTESTITEM000000000000001", bytes.NewBufferString(`{"metadata":{"recipe":null}}`))
+	clearReq.Header.Set("Authorization", "Bearer test-token")
+	clearReq.Header.Set("Content-Type", "application/json")
+	clearW := httptest.NewRecorder()
+	handler.ServeHTTP(clearW, clearReq)
+	if clearW.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK on clear, got %d: %s", clearW.Code, clearW.Body.String())
+	}
+
+	var cleared model.Item
+	if err := json.Unmarshal(clearW.Body.Bytes(), &cleared); err != nil {
+		t.Fatalf("unmarshal cleared: %v", err)
+	}
+	var clearedMeta map[string]any
+	_ = json.Unmarshal(cleared.Metadata, &clearedMeta)
+	if _, exists := clearedMeta["recipe"]; exists {
+		t.Fatalf("expected recipe key to be removed from metadata, got %+v", clearedMeta)
+	}
+}
+
+

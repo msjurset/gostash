@@ -49,6 +49,26 @@
           missing, it falls back to the active tab's URL.</li>
       </ul>
     </details>
+
+    <section class="voice-settings-section">
+      <h1>Cooking Assistant Voice</h1>
+      <p class="help">
+        Select the voice used by the Cooking Assistant when reading recipe steps aloud.
+        For high-quality voices like Alex or Ava on macOS, download them first in
+        System Settings &rarr; Accessibility &rarr; Spoken Content.
+      </p>
+      <div class="voice-picker-row">
+        <label for="cooking-voice-select">Voice</label>
+        <select id="cooking-voice-select">
+          <option value="default">System Default (or Premium/Enhanced)</option>
+        </select>
+        <button type="button" id="test-voice-btn" class="icon-play-btn" title="Play a sample of the selected voice">&#9654; Test Voice</button>
+      </div>
+      <label class="voice-toggle-row">
+        <input type="checkbox" id="cooking-auto-speak">
+        <span>Automatically speak steps in Cooking Assistant</span>
+      </label>
+    </section>
   </main>
   <script src="options.js"></script>
 </body>

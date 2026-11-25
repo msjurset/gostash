@@ -108,7 +108,46 @@ func FirstLANAddress() string {
 			if v4[0] == 169 && v4[1] == 254 {
 				continue
 			}
+			if isCGNAT(v4) {
+				continue
+			}
 			return v4.String()
+		}
+	}
+	return TailscaleAddress()
+}
+
+func isCGNAT(v4 net.IP) bool {
+	return len(v4) == 4 && v4[0] == 100 && v4[1] >= 64 && v4[1] <= 127
+}
+
+// TailscaleAddress detects an active interface with an IPv4 address in the
+// 100.64.0.0/10 CGNAT range (100.64.0.0 – 100.127.255.255) used by Tailscale.
+func TailscaleAddress() string {
+	ifs, err := net.Interfaces()
+	if err != nil {
+		return ""
+	}
+	for _, iface := range ifs {
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, addr := range addrs {
+			ip, ok := addr.(*net.IPNet)
+			if !ok || ip.IP.IsLoopback() {
+				continue
+			}
+			v4 := ip.IP.To4()
+			if v4 == nil {
+				continue
+			}
+			if isCGNAT(v4) {
+				return v4.String()
+			}
 		}
 	}
 	return ""

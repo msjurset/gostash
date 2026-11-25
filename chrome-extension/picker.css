@@ -1,3 +1,4 @@
+:root { color-scheme: light dark; }
 * { box-sizing: border-box; }
 
 body {
@@ -195,4 +196,45 @@ footer button.primary:disabled {
   background: #1a4870;
   color: #888;
   cursor: not-allowed;
+}
+
+@media (prefers-color-scheme: light) {
+  body {
+    color: #1c1c1e;
+    background: #ffffff;
+  }
+
+  header,
+  .controls,
+  footer {
+    border-color: #e5e5ea;
+  }
+
+  .controls button,
+  footer button,
+  #filter {
+    background: #f2f2f7;
+    color: #1c1c1e;
+    border-color: #d1d1d6;
+  }
+
+  .controls button:hover,
+  footer button:hover,
+  .cand:hover {
+    background: #e5e5ea;
+  }
+
+  .cand .thumb {
+    background: #f2f2f7;
+    border-color: #d1d1d6;
+  }
+
+  .cand .kind-badge {
+    background: #e5e5ea;
+    color: #48484a;
+  }
+
+  .opts {
+    color: #3a3a3c;
+  }
 }

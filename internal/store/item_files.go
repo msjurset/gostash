@@ -273,7 +273,12 @@ func (s *SQLiteStore) MergeItems(ctx context.Context, targetID string, sourceIDs
 		}
 
 		// 1. Source primary file → new item_files row on target.
-		if src.ContentHash != "" {
+		//    Skip text/plain snippet mirrors and text/html web-archive snapshots,
+		//    since their text content is folded into notes/extracted_text below
+		//    and attaching them as media files creates broken preview slots.
+		isNonMediaMirror := src.Type == model.TypeSnippet ||
+			(src.Type == model.TypeURL && strings.HasPrefix(strings.ToLower(src.MimeType), "text/html"))
+		if src.ContentHash != "" && !isNonMediaMirror {
 			_, err := tx.ExecContext(ctx, `
 				INSERT INTO item_files (item_id, store_path, content_hash,
 					mime_type, file_size, caption, position, created_at)
@@ -285,6 +290,25 @@ func (s *SQLiteStore) MergeItems(ctx context.Context, targetID string, sourceIDs
 				return nil, fmt.Errorf("insert source primary: %w", err)
 			}
 			nextPos++
+		}
+
+		// 1b. If target lacks a URL or thumbnail and the source has one (e.g. merging
+		//     a TikTok/YouTube link into a snippet), carry them over to target.
+		if strings.TrimSpace(src.URL) != "" {
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE items SET url = ?, updated_at = datetime('now')
+				WHERE id = ? AND (url IS NULL OR url = '')
+			`, src.URL, targetID); err != nil {
+				return nil, fmt.Errorf("carry over source url: %w", err)
+			}
+		}
+		if strings.TrimSpace(src.ThumbnailPath) != "" {
+			if _, err := tx.ExecContext(ctx, `
+				UPDATE items SET thumbnail_path = ?, updated_at = datetime('now')
+				WHERE id = ? AND (thumbnail_path IS NULL OR thumbnail_path = '')
+			`, src.ThumbnailPath, targetID); err != nil {
+				return nil, fmt.Errorf("carry over source thumbnail: %w", err)
+			}
 		}
 
 		// 2. Source's attached files → re-parent to target, append.
@@ -408,10 +432,10 @@ func (s *SQLiteStore) MergeItems(ctx context.Context, targetID string, sourceIDs
 func (s *SQLiteStore) scanSourceItem(ctx context.Context, tx *sql.Tx, id string) (*model.Item, error) {
 	var item model.Item
 	if err := tx.QueryRowContext(ctx, `
-		SELECT id, type, title, url, notes, store_path, content_hash, mime_type, file_size
+		SELECT id, type, title, url, notes, store_path, content_hash, mime_type, file_size, COALESCE(thumbnail_path, '')
 		FROM items WHERE id = ?
 	`, id).Scan(&item.ID, &item.Type, &item.Title, &item.URL, &item.Notes,
-		&item.StorePath, &item.ContentHash, &item.MimeType, &item.FileSize); err != nil {
+		&item.StorePath, &item.ContentHash, &item.MimeType, &item.FileSize, &item.ThumbnailPath); err != nil {
 		if err == sql.ErrNoRows {
 			return nil, fmt.Errorf("source item not found: %s", id)
 		}

@@ -12,7 +12,7 @@ A personal knowledge vault for the command line. Capture URLs, text snippets, fi
 - **Full-text search** — SQLite FTS5-powered search with partial word matching
 - **Tags & collections** — Organize items with tags and named collections
 - **Item linking** — Create labeled relationships between items
-- **Content extraction** — Automatically extracts searchable text from HTML, PDF, DOCX, images, and email messages. Support for Gemini-powered video transcription (multimodal Title + Notes + Transcript) with local audio-only "lite" mode. Email bodies are charset-aware (Windows-1252, ISO-8859-1, etc. transcoded to UTF-8) and HTML / plain-text bullet lists are normalized to standard Markdown.
+- **Content extraction** — Automatically extracts searchable text from HTML, PDF, DOCX, images, and email messages. Support for Gemini-powered video transcription (multimodal Title + Notes + Transcript) with local audio-only "lite" mode, plus structured Recipe extraction from web pages, markdown/notes, and printed cookbook/magazine photo captures (`stash cook <id>` or `c` in the TUI launches the interactive Cooking Assistant Wizard). Email bodies are charset-aware (Windows-1252, ISO-8859-1, etc. transcoded to UTF-8) and HTML / plain-text bullet lists are normalized to standard Markdown.
 
 - **Streaming health check** — `stash check --stream` emits newline-delimited JSON events as broken-URL / missing-file / duplicate findings arrive, for progressive UI rendering
 - **Interactive TUI** — Browse, search, link, and delete with a terminal UI built on [Bubbletea](https://github.com/charmbracelet/bubbletea), with ASCII art image preview and built-in file browser for batch stashing
@@ -91,6 +91,7 @@ stash ui
 | `edit <id>` | Edit title, notes, or tags |
 | `delete <id>` | Remove an item |
 | `open <id>` | Open in default application |
+| `cook <id>` | Launch the interactive Cooking Assistant Wizard for a recipe item |
 | `link <id1> <id2>` | Create a link between two items |
 | `unlink <id1> <id2>` | Remove a link between two items |
 | `tag list` | List all tags (with item counts) |

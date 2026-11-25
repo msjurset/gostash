@@ -29,6 +29,7 @@ type keyMap struct {
 	FilterFile    key.Binding
 	FilterImage   key.Binding
 	FilterEmail   key.Binding
+	Cook          key.Binding
 }
 
 var keys = keyMap{
@@ -135,5 +136,9 @@ var keys = keyMap{
 	FilterEmail: key.NewBinding(
 		key.WithKeys("5"),
 		key.WithHelp("5", "emails"),
+	),
+	Cook: key.NewBinding(
+		key.WithKeys("c"),
+		key.WithHelp("c", "cooking assistant"),
 	),
 }

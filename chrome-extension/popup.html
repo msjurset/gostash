@@ -13,16 +13,16 @@
              Cycles: cloud → recent → frequent → cloud.
              Tooltip shows the NEXT view it will switch to. -->
         <svg class="view-icon view-icon-cloud" width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <path d="M5.5 14 A3.5 3.5 0 0 1 5.5 7 A4 4 0 0 1 13 6 A3 3 0 0 1 16 13 Z" fill="none" stroke="#e0e0e0" stroke-width="1.5" stroke-linejoin="round"/>
+          <path d="M5.5 14 A3.5 3.5 0 0 1 5.5 7 A4 4 0 0 1 13 6 A3 3 0 0 1 16 13 Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
         </svg>
         <svg class="view-icon view-icon-recent" width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <circle cx="10" cy="10" r="7" fill="none" stroke="#e0e0e0" stroke-width="1.5"/>
-          <path d="M10 5.5 V10 L13 12" fill="none" stroke="#e0e0e0" stroke-width="1.5" stroke-linecap="round"/>
+          <circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M10 5.5 V10 L13 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
         </svg>
         <svg class="view-icon view-icon-frequent" width="20" height="20" viewBox="0 0 20 20" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <rect x="3"  y="11" width="3" height="5" fill="#e0e0e0"/>
-          <rect x="8.5" y="7"  width="3" height="9" fill="#e0e0e0"/>
-          <rect x="14"  y="9"  width="3" height="7" fill="#e0e0e0"/>
+          <rect x="3"  y="11" width="3" height="5" fill="currentColor"/>
+          <rect x="8.5" y="7"  width="3" height="9" fill="currentColor"/>
+          <rect x="14"  y="9"  width="3" height="7" fill="currentColor"/>
         </svg>
       </button>
       <button id="mode-btn" class="mode-btn" type="button" title="Add to your Stash" aria-label="Add to your Stash">
@@ -31,8 +31,8 @@
           <path d="M11 6 V16 M6 11 H16" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
         </svg>
         <svg class="icon-back" width="22" height="22" viewBox="0 0 22 22" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-          <circle cx="9" cy="9" r="5.5" stroke="#e0e0e0" stroke-width="1.8" fill="none"/>
-          <path d="M13.2 13.2 L17.5 17.5" stroke="#e0e0e0" stroke-width="1.8" stroke-linecap="round"/>
+          <circle cx="9" cy="9" r="5.5" stroke="currentColor" stroke-width="1.8" fill="none"/>
+          <path d="M13.2 13.2 L17.5 17.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
         </svg>
       </button>
     </div>
@@ -54,13 +54,30 @@
       <div id="status"></div>
 
       <div id="url-preview">
-        <span id="page-title"></span>
+        <input type="text" id="page-title" placeholder="Title" autocomplete="off" spellcheck="false" title="Click to edit title">
         <span id="page-url"></span>
       </div>
 
       <div id="snippet-preview" class="hidden">
         <label>Selected Text</label>
         <div id="snippet-text"></div>
+      </div>
+
+      <!-- Recipe Detected Banner -->
+      <div id="recipe-banner" class="recipe-banner hidden">
+        <div class="recipe-banner-header">
+          <span class="recipe-badge">🍴 RECIPE DETECTED</span>
+          <label class="recipe-attach-toggle" title="Save structured Recipe Card and #recipe tag">
+            <input type="checkbox" id="attach-recipe-cb" checked>
+            <span>Attach Card</span>
+          </label>
+        </div>
+        <div id="recipe-banner-title" class="recipe-banner-title"></div>
+        <div id="recipe-banner-meta" class="recipe-banner-meta"></div>
+        <div class="recipe-banner-actions">
+          <button type="button" id="banner-recipe-card-btn" class="recipe-pill-btn">🍴 Recipe Card</button>
+          <button type="button" id="banner-start-cooking-btn" class="recipe-pill-btn cook">🔥 Start Cooking</button>
+        </div>
       </div>
 
       <div class="field tag-field">
@@ -90,6 +107,18 @@
 
     <!-- Search View -->
     <div id="search-view">
+      <!-- Subtle bar when active tab has a detected recipe -->
+      <div id="search-recipe-bar" class="search-recipe-bar hidden">
+        <div class="search-recipe-bar-info">
+          <span class="search-recipe-icon">🍴</span>
+          <span id="search-recipe-title" class="search-recipe-title"></span>
+        </div>
+        <div class="search-recipe-bar-btns">
+          <button type="button" id="search-bar-card-btn" class="recipe-mini-btn" title="Open Recipe Card">Card</button>
+          <button type="button" id="search-bar-cook-btn" class="recipe-mini-btn cook" title="Open Cooking Assistant">Cook</button>
+        </div>
+      </div>
+
       <div class="field search-field">
         <input type="text" id="search-input" placeholder="Search your stash... (tag:name to filter)" autocomplete="off">
         <span id="search-clear" class="search-clear hidden">&times;</span>
@@ -99,6 +128,19 @@
       <div id="recent-list" class="history-list hidden"></div>
       <div id="frequent-list" class="history-list hidden"></div>
       <div id="search-results"></div>
+    </div>
+
+    <!-- Inline Recipe Card / Wizard Overlay inside Popup -->
+    <div id="recipe-modal" class="recipe-modal hidden">
+      <div class="recipe-modal-topbar">
+        <span id="recipe-modal-badge" class="recipe-badge">🍴 RECIPE CARD</span>
+        <div class="recipe-modal-top-actions">
+          <button type="button" id="recipe-modal-cook-btn" class="recipe-mini-btn cook">🔥 Start Cooking</button>
+          <button type="button" id="recipe-modal-popout-btn" class="recipe-mini-btn" title="Open full Recipe Card & Cooking Wizard in a tab">↗ Full Tab</button>
+          <button type="button" id="recipe-modal-close-btn" class="recipe-modal-close" title="Close (Esc)">&times;</button>
+        </div>
+      </div>
+      <div id="recipe-modal-body" class="recipe-modal-body"></div>
     </div>
   </div>
   <script src="popup.js"></script>

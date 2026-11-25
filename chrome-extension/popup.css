@@ -1,3 +1,7 @@
+:root {
+  color-scheme: light dark;
+}
+
 * {
   margin: 0;
   padding: 0;
@@ -154,12 +158,30 @@ body {
 
 #page-title {
   display: block;
+  width: calc(100% + 8px);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  padding: 2px 4px;
+  margin: -2px -4px 2px -4px;
+  font-family: inherit;
+  font-size: 13px;
   font-weight: 500;
   color: #fff;
-  white-space: nowrap;
-  overflow: hidden;
+  outline: none;
   text-overflow: ellipsis;
-  margin-bottom: 2px;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+#page-title:hover {
+  border-color: #3a3a3a;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+#page-title:focus {
+  border-color: #4a9eff;
+  background: #1e1e1e;
+  text-overflow: clip;
 }
 
 #page-url {
@@ -512,3 +534,426 @@ button.primary:disabled {
 .routing-hint.muted {
   color: #ff9d4a;
 }
+
+/* --- Recipe Detected Banner & Pills --- */
+
+body.recipe-modal-open {
+  width: 420px;
+}
+
+.recipe-banner {
+  background: rgba(255, 149, 0, 0.08);
+  border: 1px solid rgba(255, 149, 0, 0.35);
+  border-radius: 8px;
+  padding: 9px 10px;
+  margin-bottom: 10px;
+}
+
+.recipe-banner-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 4px;
+}
+
+.recipe-badge {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.6px;
+  color: #ff9500;
+  text-transform: uppercase;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.recipe-attach-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  color: #bbb;
+  cursor: pointer;
+}
+
+.recipe-attach-toggle input {
+  width: auto;
+  margin: 0;
+  cursor: pointer;
+}
+
+.recipe-banner-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-bottom: 2px;
+}
+
+.recipe-banner-meta {
+  font-size: 11px;
+  color: #aaa;
+  margin-bottom: 8px;
+}
+
+.recipe-banner-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.recipe-pill-btn {
+  flex: 1;
+  background: #2c2c2e;
+  border: 1px solid rgba(255, 149, 0, 0.4);
+  color: #ffb340;
+  border-radius: 14px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s, transform 0.08s;
+}
+
+.recipe-pill-btn:hover {
+  background: rgba(255, 149, 0, 0.16);
+}
+
+.recipe-pill-btn.cook {
+  background: #ff9500;
+  border-color: #ff9500;
+  color: #fff;
+}
+
+.recipe-pill-btn.cook:hover {
+  background: #e68600;
+}
+
+/* Search View Active-Tab Recipe Bar */
+.search-recipe-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  background: rgba(255, 149, 0, 0.1);
+  border: 1px solid rgba(255, 149, 0, 0.35);
+  border-radius: 6px;
+  padding: 6px 8px;
+  margin-bottom: 8px;
+}
+
+.search-recipe-bar-info {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.search-recipe-icon {
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.search-recipe-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-recipe-bar-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.recipe-mini-btn {
+  background: #2c2c2e;
+  border: 1px solid rgba(255, 149, 0, 0.4);
+  color: #ffb340;
+  border-radius: 10px;
+  padding: 2px 7px;
+  font-size: 10px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.recipe-mini-btn:hover {
+  background: rgba(255, 149, 0, 0.2);
+}
+
+.recipe-mini-btn.cook {
+  background: #ff9500;
+  border-color: #ff9500;
+  color: #fff;
+}
+
+.recipe-mini-btn.cook:hover {
+  background: #e68600;
+}
+
+.recipe-mini-btn.stash {
+  background: rgba(76, 175, 80, 0.18);
+  border-color: rgba(76, 175, 80, 0.45);
+  color: #81c784;
+}
+
+.recipe-mini-btn.stash:hover {
+  background: rgba(76, 175, 80, 0.3);
+}
+
+/* Search Result Item Recipe Pills */
+.search-item-recipe-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+}
+
+/* Inline Recipe Modal inside Popup */
+.recipe-modal {
+  margin-top: 6px;
+  background: #242426;
+  border: 1px solid rgba(255, 149, 0, 0.35);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.recipe-modal-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  background: rgba(255, 149, 0, 0.08);
+  border-bottom: 1px solid #333;
+}
+
+.recipe-modal-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.recipe-modal-close {
+  background: transparent;
+  border: none;
+  color: #aaa;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 3px;
+}
+
+.recipe-modal-close:hover {
+  color: #fff;
+}
+
+.recipe-modal-body {
+  max-height: 390px;
+  overflow-y: auto;
+  padding: 10px 12px;
+}
+
+.modal-recipe-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  margin-bottom: 4px;
+}
+
+.modal-recipe-desc {
+  font-size: 11px;
+  color: #aaa;
+  line-height: 1.35;
+  margin-bottom: 8px;
+}
+
+.modal-meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 6px 8px;
+  background: #1c1c1e;
+  border-radius: 6px;
+  margin-bottom: 10px;
+  font-size: 10px;
+  color: #ccc;
+}
+
+.modal-meta-item strong {
+  color: #ff9500;
+}
+
+.modal-sec-title {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: #ff9500;
+  margin: 8px 0 5px 0;
+}
+
+.modal-ing-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 3px 0;
+  font-size: 12px;
+  color: #e0e0e0;
+  cursor: pointer;
+}
+
+.modal-ing-row input[type="checkbox"] {
+  width: auto;
+  margin: 2px 0 0 0;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.modal-ing-row.checked span {
+  text-decoration: line-through;
+  color: #777;
+}
+
+.modal-step-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #ddd;
+  border-bottom: 1px solid #2e2e30;
+}
+
+.modal-step-num {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background: rgba(255, 149, 0, 0.18);
+  color: #ff9500;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 1px;
+}
+
+.mode-btn,
+.view-toggle {
+  color: inherit;
+}
+
+@media (prefers-color-scheme: light) {
+  body {
+    color: #222;
+    background: #ffffff;
+  }
+
+  #header h1,
+  #page-title,
+  .search-item-title,
+  .recipe-banner-title,
+  .search-recipe-title,
+  .modal-recipe-title {
+    color: #111;
+  }
+
+  .mode-btn:hover,
+  .view-toggle:hover,
+  .history-row:hover,
+  .search-item:hover {
+    background: #f0f0f2;
+  }
+
+  .history-row,
+  .routing-name,
+  .modal-ing-row,
+  .tag-option .tag-name {
+    color: #222;
+  }
+
+  #url-preview,
+  #snippet-preview,
+  .routing-section {
+    background: #f4f4f6;
+  }
+
+  #page-title:hover {
+    border-color: #d0d0d5;
+    background: rgba(0, 0, 0, 0.03);
+  }
+
+  #page-title:focus {
+    border-color: #1976D2;
+    background: #ffffff;
+  }
+
+  #snippet-text,
+  .modal-step-row {
+    color: #333;
+    border-bottom-color: #e5e5e7;
+  }
+
+  .field input,
+  .field textarea,
+  .field select {
+    background: #f7f7f9;
+    border-color: #d4d4d8;
+    color: #18181b;
+  }
+
+  .tag-dropdown {
+    background: #ffffff;
+    border-color: #d4d4d8;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+  }
+
+  .tag-option:hover,
+  .tag-option.active {
+    background: #eef2ff;
+  }
+
+  .search-item + .search-item {
+    border-top-color: #ececee;
+  }
+
+  .search-item-tag {
+    background: #eeeef0;
+    color: #555;
+  }
+
+  .cloud-sep { color: #ccc; }
+  .cloud-tag.size-1 { color: #888; }
+  .cloud-tag.size-2 { color: #666; }
+  .cloud-tag.size-3 { color: #444; }
+  .cloud-tag.size-4 { color: #222; }
+  .cloud-tag.size-5 { color: #000; }
+
+  .recipe-pill-btn,
+  .recipe-mini-btn {
+    background: #fff7eb;
+    color: #b85c00;
+  }
+
+  .recipe-modal {
+    background: #fafafa;
+  }
+
+  .recipe-modal-topbar {
+    border-bottom-color: #e5e5e7;
+  }
+
+  .modal-meta-strip {
+    background: #f0f0f2;
+    color: #444;
+  }
+}
+

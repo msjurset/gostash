@@ -21,6 +21,11 @@ clean:
 	rm -rf dist/
 
 release: clean test
+	@EXT_VER=$$(echo "$(VERSION)" | sed -E 's/^v//; s/-.*//'); \
+	if [[ "$$EXT_VER" =~ ^[0-9]+\.[0-9]+\.[0-9]+$$ ]] && [ -f chrome-extension/manifest.json ]; then \
+		python3 -c 'import json,sys; p="chrome-extension/manifest.json"; d=json.load(open(p)); d["version"]=sys.argv[1]; json.dump(d,open(p,"w"),indent=2); open(p,"a").write("\n")' "$$EXT_VER"; \
+		echo "Synced chrome-extension/manifest.json to v$$EXT_VER"; \
+	fi
 	@mkdir -p dist
 	cp stash.1 dist/
 	@for platform in $(PLATFORMS); do \

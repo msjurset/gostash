@@ -89,6 +89,25 @@ func (s *SQLiteStore) UpdateItemFileCaption(ctx context.Context, fileID int64, c
 	return nil
 }
 
+// UpdateItemFileBlob replaces the stored blob metadata (store_path,
+// content_hash, mime_type, file_size) of an attached file in-place
+// while preserving its id, item_id, caption, and carousel position.
+func (s *SQLiteStore) UpdateItemFileBlob(ctx context.Context, fileID int64, storePath, contentHash, mimeType string, fileSize int64) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE item_files
+		SET store_path = ?, content_hash = ?, mime_type = ?, file_size = ?
+		WHERE id = ?
+	`, storePath, contentHash, mimeType, fileSize, fileID)
+	if err != nil {
+		return fmt.Errorf("update item file blob: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return fmt.Errorf("item file not found: %d", fileID)
+	}
+	return nil
+}
+
 // ListItemFiles returns the attached files for an item ordered by
 // position. Returns an empty slice (not nil) for items with no
 // attached files so JSON consumers see `"files": []` rather than

@@ -13,6 +13,7 @@ import (
 	"github.com/msjurset/gostash/internal/config"
 	"github.com/msjurset/gostash/internal/model"
 	"github.com/msjurset/gostash/internal/rules"
+	"github.com/msjurset/gostash/internal/thumbsync"
 )
 
 // GET /items/{id}/files — list the attached files for an item.
@@ -196,6 +197,12 @@ func (s *Server) handlePromoteItemFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if updated.Type == model.TypeImage {
+		_, _ = thumbsync.ImportImageThumbnail(r.Context(), s.Store, s.Files, updated)
+		if refreshed, rErr := s.Store.GetItem(r.Context(), item.ID); rErr == nil {
+			updated = refreshed
+		}
+	}
 	writeJSON(w, http.StatusOK, updated)
 }
 
@@ -241,6 +248,129 @@ func (s *Server) handleItemFileBlob(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Disposition", "inline")
 	_, _ = io.Copy(w, rc)
+}
+
+// PUT /items/{id}/blob — replace an item's primary image/file blob
+// (e.g. after cropping or rotating a photo on Android/Mac), regenerate
+// its thumbnail, and return the updated item.
+func (s *Server) handleReplacePrimaryBlob(w http.ResponseWriter, r *http.Request) {
+	item, err := s.Store.GetItem(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if err := r.ParseMultipartForm(500 << 20); err != nil {
+		writeError(w, http.StatusBadRequest, "multipart: "+err.Error())
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "missing `file` form field: "+err.Error())
+		return
+	}
+	defer file.Close()
+
+	buf := new(bytes.Buffer)
+	if _, err := io.Copy(buf, file); err != nil {
+		writeError(w, http.StatusInternalServerError, "read upload: "+err.Error())
+		return
+	}
+	hash, size, err := s.Files.Save(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store blob: "+err.Error())
+		return
+	}
+	mime := header.Header.Get("Content-Type")
+	if mime == "" || mime == "application/octet-stream" {
+		mime = http.DetectContentType(buf.Bytes())
+	}
+
+	item.StorePath = hash
+	item.ContentHash = hash
+	item.FileSize = size
+	item.MimeType = mime
+	if err := s.Store.UpdateItem(r.Context(), item); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if item.Type == model.TypeImage || strings.HasPrefix(mime, "image/") {
+		_, _ = thumbsync.ImportImageThumbnail(r.Context(), s.Store, s.Files, item)
+	}
+	updated, err := s.Store.GetItem(r.Context(), item.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
+}
+
+// PUT /items/{id}/files/{fid}/blob — replace an attached file's blob
+// in-place (preserving its carousel position and caption) and return
+// the updated parent item.
+func (s *Server) handleReplaceItemFileBlob(w http.ResponseWriter, r *http.Request) {
+	item, err := s.Store.GetItem(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	fid, err := strconv.ParseInt(r.PathValue("fid"), 10, 64)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "fid must be an integer")
+		return
+	}
+	files, err := s.Store.ListItemFiles(r.Context(), item.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	belongs := false
+	for _, f := range files {
+		if f.ID == fid {
+			belongs = true
+			break
+		}
+	}
+	if !belongs {
+		writeError(w, http.StatusNotFound, fmt.Sprintf("file %d not attached to item %s", fid, item.ID))
+		return
+	}
+
+	if err := r.ParseMultipartForm(500 << 20); err != nil {
+		writeError(w, http.StatusBadRequest, "multipart: "+err.Error())
+		return
+	}
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "missing `file` form field: "+err.Error())
+		return
+	}
+	defer file.Close()
+
+	buf := new(bytes.Buffer)
+	if _, err := io.Copy(buf, file); err != nil {
+		writeError(w, http.StatusInternalServerError, "read upload: "+err.Error())
+		return
+	}
+	hash, size, err := s.Files.Save(bytes.NewReader(buf.Bytes()))
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "store blob: "+err.Error())
+		return
+	}
+	mime := header.Header.Get("Content-Type")
+	if mime == "" || mime == "application/octet-stream" {
+		mime = http.DetectContentType(buf.Bytes())
+	}
+
+	if err := s.Store.UpdateItemFileBlob(r.Context(), fid, hash, hash, mime, size); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	updated, err := s.Store.GetItem(r.Context(), item.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, updated)
 }
 
 // POST /items/merge — JSON body { "target": id, "sources": [id, id, ...] }

@@ -149,6 +149,7 @@ type Store interface {
 	AttachItemFile(ctx context.Context, file *model.ItemFile) error
 	DetachItemFile(ctx context.Context, fileID int64) error
 	UpdateItemFileCaption(ctx context.Context, fileID int64, caption string) error
+	UpdateItemFileBlob(ctx context.Context, fileID int64, storePath, contentHash, mimeType string, fileSize int64) error
 	ListItemFiles(ctx context.Context, itemID string) ([]model.ItemFile, error)
 	ReorderItemFiles(ctx context.Context, itemID string, orderedIDs []int64) error
 	PromoteItemFile(ctx context.Context, fileID int64) error

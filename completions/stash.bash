@@ -50,7 +50,7 @@ _stash() {
         elif [[ "$prev" == "--type" ]]; then
             COMPREPLY=($(compgen -W "url snippet file image email" -- "$cur"))
         elif [[ "$prev" == "--action" ]]; then
-            COMPREPLY=($(compgen -W "open copy-url copy-id edit delete print-id print-json" -- "$cur"))
+            COMPREPLY=($(compgen -W "open cook copy-url copy-id edit delete print-id print-json" -- "$cur"))
         fi
         ;;
     archive|unarchive)
@@ -88,7 +88,7 @@ _stash() {
         ;;
     edit)
         if [[ "$cur" == -* ]]; then
-            COMPREPLY=($(compgen -W "--title -t --note -n --extracted-text -e --url -u --add-tag --remove-tag --collection -c --help" -- "$cur"))
+            COMPREPLY=($(compgen -W "--title -t --note -n --extracted-text -e --url -u --add-tag --remove-tag --collection -c --location --clear-location --speaker-map --metadata --ask-ai --ask-question --unarchive --help" -- "$cur"))
         fi
         ;;
     delete)

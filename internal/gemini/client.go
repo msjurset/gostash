@@ -51,6 +51,11 @@ type IdentifyResult struct {
 	Title      string
 	Notes      string
 	Transcript string
+	// Nature holds the compact validated JSON object emitted by the
+	// optional NATURE: section for natural specimens (mushrooms,
+	// trees, birds, plants, insects, wildlife), or nil when NONE /
+	// absent / unparseable.
+	Nature json.RawMessage
 	// Token usage from the API, when present in the response.
 	// Used by the daemon's usage ledger so per-call spend is
 	// attributable to the model that handled it.
@@ -542,6 +547,7 @@ func (c *Client) Identify(ctx context.Context, apiKey string, media []Media, pro
 	result.Title = parsed.Title
 	result.Notes = parsed.Notes
 	result.Transcript = parsed.Transcript
+	result.Nature = parsed.Nature
 	return result, nil
 }
 

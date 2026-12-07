@@ -1,4 +1,4 @@
-.TH STASH 1 "2026-06-26" "stash v1.4.0" "User Commands"
+.TH STASH 1 "2026-12-07" "stash v1.7.0" "User Commands"
 .SH NAME
 stash \- personal knowledge vault
 .SH SYNOPSIS
@@ -41,6 +41,9 @@ Delete a stashed item. Prompts for confirmation unless \fB-y\fR is given.
 .TP
 .B open \fI<id>\fR
 Open a stashed item in its default application.
+.TP
+.B cook \fI<id>\fR
+Launch the interactive Cooking Assistant Wizard for a recipe item.
 .TP
 .B link \fI<id1> <id2>\fR
 Create a link between two items. Use \fB-l\fR to add a label
@@ -217,6 +220,27 @@ Attach a note.
 .B \-c\fR, \fB\-\-collection \fI<name>\fR
 Add to a collection.
 .TP
+.B \-\-location \fI<lat,lon>\fR
+Set geolocation as decimal degrees (\fIsource=manual\fR).
+.TP
+.B \-\-clear\-location
+Remove the item's stored location.
+.TP
+.B \-\-speaker\-map \fI<json>\fR
+Set the speaker ID map as JSON (e.g. \fI'{"1":"Mark"}'\fR).
+.TP
+.B \-\-metadata \fI<json>\fR
+JSON metadata object to merge into \fIitem.metadata\fR (e.g. recipe or nature data).
+.TP
+.B \-\-ask\-ai
+Ask a follow-up question of the AI (pair with \fB--ask-question\fR). If the AI corrects the subject/species identification via \fIUPDATED_TITLE:\fR, the item's title is updated automatically.
+.TP
+.B \-\-ask\-question \fI<text>\fR
+The follow-up question to ask the AI.
+.TP
+.B \-\-unarchive
+Restore the item from the archive.
+.TP
 .B \-\-type \fI<type>\fR
 Force item type: link, snippet, file, image, email.
 .TP
@@ -249,6 +273,27 @@ Remove a tag (repeatable).
 .TP
 .B \-c\fR, \fB\-\-collection \fI<name>\fR
 Add to a collection.
+.TP
+.B \-\-location \fI<lat,lon>\fR
+Set geolocation as decimal degrees (\fIsource=manual\fR).
+.TP
+.B \-\-clear\-location
+Remove the item's stored location.
+.TP
+.B \-\-speaker\-map \fI<json>\fR
+Set the speaker ID map as JSON (e.g. \fI'{"1":"Mark"}'\fR).
+.TP
+.B \-\-metadata \fI<json>\fR
+JSON metadata object to merge into \fIitem.metadata\fR (e.g. recipe or nature data).
+.TP
+.B \-\-ask\-ai
+Ask a follow-up question of the AI (pair with \fB--ask-question\fR). If the AI corrects the subject/species identification via \fIUPDATED_TITLE:\fR, the item's title is updated automatically.
+.TP
+.B \-\-ask\-question \fI<text>\fR
+The follow-up question to ask the AI.
+.TP
+.B \-\-unarchive
+Restore the item from the archive.
 .SS Filter Flags (list, search)
 .TP
 .B \-\-type \fI<type>\fR

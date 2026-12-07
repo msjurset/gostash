@@ -4,13 +4,13 @@ import "fmt"
 
 // DefaultIdentifyPrompt is the same prompt the Mac and Android
 // clients use. Kept in sync because all three clients share the
-// TITLE/NOTES/TRANSCRIPT parser — any change to the marker shape
-// here MUST land in stash-mac (AIProvider.swift) and droid_stash
-// (GeminiClient.kt) at the same time, or one platform's output
-// stops parsing.
+// TITLE/NOTES/TRANSCRIPT/NATURE parser — any change to the marker
+// shape here MUST land in stash-mac (AIProvider.swift) and
+// droid_stash (GeminiClient.kt) at the same time, or one platform's
+// output stops parsing.
 const DefaultIdentifyPrompt = `Identify the main subject or summarize the content of this media.
 
-Respond with exactly these three sections, no preamble, no markdown:
+Respond with exactly these four sections, no preamble, no markdown:
 
 TITLE: <common name; include scientific name in parentheses when applicable. If ANY photo shows a recipe page, cookbook page, magazine clipping, or recipe card, use the exact recipe title>
 NOTES: <IMPORTANT: First check whether ANY photo in the set contains a recipe (printed cookbook page, magazine clipping, recipe card, or handwritten recipe — even if paired with a photo of the finished dish).
@@ -24,16 +24,20 @@ NOTES: <IMPORTANT: First check whether ANY photo in the set contains a recipe (p
   3. An exact "Ingredients:" heading followed by one "- <quantity> <unit> <ingredient>" bullet per line (de-columnized in proper reading order, using "For the <Component>:" sub-headings if grouped).
   4. An exact "Instructions:" heading followed by numbered steps ("1. <step>", "2. <step>", ...) extracted from the recipe method paragraphs in chronological cooking order.
   5. Optional "Tips:" heading with cook's notes at the end.
-- OTHERWISE (for non-recipe photos): Write natural prose, three to six sentences. Open by naming the subject in plain language — e.g. "This is the YYYY mushroom (Scientificus nameus), also known as XXXX..." or "This is the eastern bluebird (Sialia sialis), a small thrush native to..." Then cover, where relevant: notable visual characteristics; habitat, range, or season; edibility / toxicity / safety; species commonly confused with it; what specific features visible in this photo helped identify it; and any other interesting facts a curious naturalist would want to know.
+- OTHERWISE (for non-recipe photos): Write natural prose, three to six sentences. Open by naming the subject in plain language — e.g. "This is the YYYY mushroom (Scientificus nameus), also known as XXXX..." or "This is the eastern bluebird (Sialia sialis), a small thrush native to..." Then cover, where relevant: notable visual characteristics; habitat, range, or season; edibility / toxicity / safety; species commonly confused with it (look-alikes and how to tell them apart); what specific features visible in this photo helped identify it; and any other interesting facts a curious naturalist would want to know.
 
 If GPS location or regional context is provided or visible, and there is near-equal probability between visually similar species or candidate species, use the location and regional native range to break the tie.
 
 For non-recipe natural subjects, you MUST include this extra information within NOTES:
-- Mushroom: Include edibility information, preparation info, poison vs. toxic distinction, species commonly confused with it, key visual features in this photo, and health benefits (if edible).
-- Insect: Include environmental benefits, what feeds on it, what it feeds on, and whether it is poisonous/venomous.
-- Plant: Include edibility information, preparation info, poison vs. toxic distinction, species commonly confused with it, and health benefits (if edible).
-- Tree: Include statistics like typical height range, crown characteristics, etc.>
+- Mushroom: Include edibility information, preparation info, poison vs. toxic distinction, look-alike species (especially toxic ones) and how to distinguish them, key visual features in this photo, and health benefits (if edible).
+- Insect: Include environmental benefits, what feeds on it, what it feeds on, whether it is poisonous/venomous, and common look-alike species and how to distinguish them.
+- Plant: Include edibility information, preparation info, poison vs. toxic distinction, look-alike species and how to distinguish them, key visual features in this photo, and health benefits (if edible).
+- Tree: Include typical height range, crown/bark/leaf characteristics, native range, and common look-alike species and how to distinguish them.
+- Bird / Wildlife: Include native range, seasonal/migration behavior, diet/habitat, key field marks in this photo, and common look-alike species and how to distinguish them.>
 TRANSCRIPT: <for audio or video, transcribe the speech verbatim here. For images, if the photo contains readable text — printed, typed, OR handwritten (including cursive) — transcribe it verbatim here, preserving line breaks where they're meaningful. Cover the entire visible text, not just a sample. If no speech or text is present, write exactly NONE.>
+NATURE: <For non-recipe natural subjects ONLY (mushroom, tree, bird, plant, insect, wildlife), output a single compact minified JSON object (no markdown fences) with this exact schema so maps and field guides can be built locally:
+{"category":"mushroom|tree|bird|plant|insect|wildlife","scientific_name":"...","common_name":"...","safety":{"status":"edible_choice|edible|edible_with_caution|inedible|toxic|deadly|venomous|harmless|unknown","caution":"...","edibility_note":"..."},"biogeography":{"regions":["ISO 3166-2 codes for US/CA e.g. US-NY, US-OR, CA-BC and/or macro-regions like EU-NORTH, EU-CENTRAL, EU-SOUTH, AS-EAST, NA-NE, NA-SE, NA-MW, NA-PNW, NA-SW, NA-MTN"],"ecoregions":["temperate_broadleaf|temperate_conifer|boreal|mediterranean|grassland|wetland|desert|tropical|alpine|coastal"],"elevation_m":[min,max],"habitat":["..."]},"seasonality":{"activity_type":"fruiting|blooming|foliage|breeding|migration|active|year_round","north_months":[12 ints 0-3 Jan..Dec],"south_months":[12 ints 0-3 Jan..Dec],"regional_seasons":{"NA-NE":[12 ints 0-3],"NA-PNW":[12 ints 0-3]},"regional_notes":"..."},"morphology":{"traits":{"key":"value e.g. cap_shape, hymenium, gill_attachment, spore_print, substrate, leaf_shape, bark, plumage"},"key_features":["..."],"lookalikes":[{"name":"Common Name (Scientific name)","toxicity":"deadly|toxic|inedible|venomous|harmless|edible","distinguisher":"concrete visual/structural/habitat difference"}]}}
+Include 1 to 3 of the most important look-alike species in lookalikes (prioritizing dangerous/toxic look-alikes). Always populate regional_seasons with a distinct 12-month array for EVERY North American macro-region where the species occurs (using keys from NA-NE, NA-SE, NA-GULF, NA-MW, NA-PNW, NA-CA, NA-MTN, NA-SW, NA-AK) reflecting local climate, frost, and rainfall timing. For evergreen trees/shrubs, chart blooming or fruiting/cone seasonality rather than flat year-round foliage. For recipes, documents, objects, or any non-nature subject, write exactly NONE.>
 
 If you can't identify confidently, write TITLE: Unknown and explain your best guess and the reasoning in NOTES.`
 

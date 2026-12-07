@@ -12,7 +12,8 @@ A personal knowledge vault for the command line. Capture URLs, text snippets, fi
 - **Full-text search** — SQLite FTS5-powered search with partial word matching
 - **Tags & collections** — Organize items with tags and named collections
 - **Item linking** — Create labeled relationships between items
-- **Content extraction** — Automatically extracts searchable text from HTML, PDF, DOCX, images, and email messages. Support for Gemini-powered video transcription (multimodal Title + Notes + Transcript) with local audio-only "lite" mode, plus structured Recipe extraction from web pages, markdown/notes, and printed cookbook/magazine photo captures (`stash cook <id>` or `c` in the TUI launches the interactive Cooking Assistant Wizard). Email bodies are charset-aware (Windows-1252, ISO-8859-1, etc. transcoded to UTF-8) and HTML / plain-text bullet lists are normalized to standard Markdown.
+- **Content extraction** — Automatically extracts searchable text from HTML, PDF, DOCX, images, and email messages. Support for AI-powered video transcription (multimodal Title + Notes + Transcript) with local audio-only "lite" mode, structured Recipe extraction from web pages, markdown/notes, and printed cookbook/magazine photo captures (`stash cook <id>` or `c` in the TUI launches the interactive Cooking Assistant Wizard), and structured Nature Atlas metadata extraction (biogeography, 12-month seasonality, safety/edibility, and morphology) for natural specimens. Email bodies are charset-aware (Windows-1252, ISO-8859-1, etc. transcoded to UTF-8) and HTML / plain-text bullet lists are normalized to standard Markdown.
+- **Phone & Tablet Handoff** — `stash serve` provides real-time SSE handoff streaming (`/api/v1/handoff/stream`), connected device target discovery (`/api/v1/handoff/targets`), QR reader links, and Home Assistant mobile push notifications for beaming recipes straight to a phone or kitchen tablet.
 
 - **Streaming health check** — `stash check --stream` emits newline-delimited JSON events as broken-URL / missing-file / duplicate findings arrive, for progressive UI rendering
 - **Interactive TUI** — Browse, search, link, and delete with a terminal UI built on [Bubbletea](https://github.com/charmbracelet/bubbletea), with ASCII art image preview and built-in file browser for batch stashing
@@ -119,6 +120,9 @@ stash ui
 - `--type <type>` — Force item type: `link`, `snippet`, `file`, `image`, `email` (on `add`)
 - `--transcribe` — Transcribe video using Gemini (adds `needs-identify` tag) (on `add`)
 - `-d` / `--delete` — Delete source file/directory after successful stash (on `add`)
+- `--metadata <json>` — Merge JSON metadata into `item.metadata` (on `edit`)
+- `--ask-ai` / `--ask-question <text>` — Ask an AI follow-up question and append the answer to notes, auto-updating the title when an identification is corrected (on `edit`)
+- `--location <lat,lon>` / `--clear-location` — Set or clear item geolocation (on `edit`)
 - `-l <label>` / `--label` — Link label (on `link`)
 - `--directed` — Create a directed link (on `link`)
 

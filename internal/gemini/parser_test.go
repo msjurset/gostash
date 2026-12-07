@@ -13,6 +13,7 @@ func TestParse(t *testing.T) {
 		wantTitle      string
 		wantNotes      string
 		wantTranscript string
+		wantNature     string
 	}{
 		{
 			name: "standard three-line",
@@ -108,6 +109,50 @@ func TestParse(t *testing.T) {
 			wantTitle: "Boletus *edulis",
 			wantNotes: "details",
 		},
+		{
+			name: "nature JSON section parsed cleanly without leaking into transcript",
+			raw: "TITLE: Golden Chanterelle (Cantharellus cibarius)\n" +
+				"NOTES: Choice edible mushroom with false gills. Often confused with Jack-o'-lantern.\n" +
+				"TRANSCRIPT: NONE\n" +
+				`NATURE: {"category":"mushroom","scientific_name":"Cantharellus cibarius","biogeography":{"regions":["US-OR","US-NY"]},"seasonality":{"north_months":[0,0,0,0,0,1,3,3,3,2,1,0]},"morphology":{"lookalikes":[{"name":"Jack-o'-lantern (Omphalotus illudens)","toxicity":"toxic","distinguisher":"True sharp gills"}]}}`,
+			wantTitle:      "Golden Chanterelle (Cantharellus cibarius)",
+			wantNotes:      "Choice edible mushroom with false gills. Often confused with Jack-o'-lantern.",
+			wantTranscript: "",
+			wantNature:     `{"category":"mushroom","scientific_name":"Cantharellus cibarius","biogeography":{"regions":["US-OR","US-NY"]},"seasonality":{"north_months":[0,0,0,0,0,1,3,3,3,2,1,0]},"morphology":{"lookalikes":[{"name":"Jack-o'-lantern (Omphalotus illudens)","toxicity":"toxic","distinguisher":"True sharp gills"}]}}`,
+		},
+		{
+			name: "nature NONE collapses to empty",
+			raw: "TITLE: Trail Sign\n" +
+				"NOTES: Wooden sign.\n" +
+				"TRANSCRIPT: Bear Mountain\n" +
+				"NATURE: NONE",
+			wantTitle:      "Trail Sign",
+			wantNotes:      "Wooden sign.",
+			wantTranscript: "Bear Mountain",
+			wantNature:     "",
+		},
+		{
+			name: "nature fenced multi-line JSON is stripped and compacted",
+			raw: "TITLE: Red Maple (Acer rubrum)\n" +
+				"NOTES: Common deciduous tree.\n" +
+				"TRANSCRIPT: NONE\n" +
+				"NATURE:\n```json\n{\n  \"category\": \"tree\",\n  \"scientific_name\": \"Acer rubrum\"\n}\n```",
+			wantTitle:      "Red Maple (Acer rubrum)",
+			wantNotes:      "Common deciduous tree.",
+			wantTranscript: "",
+			wantNature:     `{"category":"tree","scientific_name":"Acer rubrum"}`,
+		},
+		{
+			name: "malformed nature JSON is ignored without breaking title or notes",
+			raw: "TITLE: Unknown Mushroom\n" +
+				"NOTES: Small brown cap.\n" +
+				"TRANSCRIPT: NONE\n" +
+				"NATURE: {broken json",
+			wantTitle:      "Unknown Mushroom",
+			wantNotes:      "Small brown cap.",
+			wantTranscript: "",
+			wantNature:     "",
+		},
 	}
 
 	for _, tc := range cases {
@@ -121,6 +166,9 @@ func TestParse(t *testing.T) {
 			}
 			if got.Transcript != tc.wantTranscript {
 				t.Errorf("Transcript:\n  got:  %q\n  want: %q", got.Transcript, tc.wantTranscript)
+			}
+			if string(got.Nature) != tc.wantNature {
+				t.Errorf("Nature:\n  got:  %q\n  want: %q", string(got.Nature), tc.wantNature)
 			}
 		})
 	}

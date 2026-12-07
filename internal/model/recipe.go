@@ -199,7 +199,7 @@ func ExtractOrLoadRecipe(item *Item, archivePath string) *RecipeData {
 // --- Deterministic HTML JSON-LD & Text Extractor ---
 
 var scriptLDJSONRe = regexp.MustCompile(`(?is)<script[^>]*type\s*=\s*["']application/ld\+json["'][^>]*>(.*?)</script>`)
-var stepPrefixRe = regexp.MustCompile(`(?i)^(?:step\s*\d+[\s:.\-]*|\d+\s*[.\)\-:]\s*)\s*`)
+var stepPrefixRe = regexp.MustCompile(`(?i)^(?:step\s*\d+[\s:.\-]*|\d+\s*[.\)\-:]\s*|\d+\s+)\s*`)
 var isoDurationRe = regexp.MustCompile(`^P(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?$`)
 
 // ExtractRecipeFromHTML extracts schema.org/Recipe JSON-LD from raw HTML.
@@ -241,6 +241,7 @@ func ExtractRecipeFromHTML(rawHTML, sourceURL, fallbackTitle string) *RecipeData
 		if len(ings) == 0 {
 			ings = parseJSONLDIngredients(obj["ingredients"])
 		}
+		ings = enrichIngredientSections(ings, rawHTML)
 		insts := parseJSONLDInstructions(obj["recipeInstructions"])
 		if len(ings) > 0 || len(insts) > 0 {
 			rec := &RecipeData{
@@ -496,6 +497,331 @@ func parseJSONLDIngredients(raw any) []RecipeIngredient {
 	return out
 }
 
+// --- DOM Ingredient Section Backfill ---
+
+var (
+	wprmContainerOpenRe = regexp.MustCompile(`(?is)<div[^>]*class=["'][^"']*wprm-recipe-ingredients-container[^"']*["'][^>]*>`)
+	wprmGroupStartRe    = regexp.MustCompile(`(?i)<div[^>]*class=["'][^"']*wprm-recipe-ingredient-group\b[^"']*["'][^>]*>`)
+	wprmGroupNameRe     = regexp.MustCompile(`(?is)<(?:h[1-6]|div|p|span)[^>]*class=["'][^"']*wprm-recipe-group-name[^"']*["'][^>]*>(.*?)</(?:h[1-6]|div|p|span)>`)
+	wprmIngredientLiRe  = regexp.MustCompile(`(?is)<li[^>]*class=["'][^"']*wprm-recipe-ingredient\b[^"']*["'][^>]*>(.*?)</li>`)
+	divTagRe            = regexp.MustCompile(`(?i)<(/?)div\b[^>]*>`)
+	domHeadingRe        = regexp.MustCompile(`(?is)<h[2-6][^>]*>(.*?)</h[2-6]>`)
+	domPStrongRe        = regexp.MustCompile(`(?is)<p[^>]*>\s*<(?:strong|b)[^>]*>(.*?)</(?:strong|b)>\s*</p>`)
+	domLiRe             = regexp.MustCompile(`(?is)<li[^>]*>(.*?)</li>`)
+	domContainerOpenRes = []*regexp.Regexp{
+		regexp.MustCompile(`(?is)<div[^>]*class=["'][^"']*tasty-recipes?-ingredients-body[^"']*["'][^>]*>`),
+		regexp.MustCompile(`(?is)<div[^>]*class=["'][^"']*tasty-recipes?-ingredients[^"']*["'][^>]*>`),
+		regexp.MustCompile(`(?is)<div[^>]*class=["'][^"']*mv-create-ingredients[^"']*["'][^>]*>`),
+		regexp.MustCompile(`(?is)<div[^>]*class=["'][^"']*ersIngredients[^"']*["'][^>]*>`),
+		regexp.MustCompile(`(?is)<div[^>]*class=["'][^"']*recipe-ingredients[^"']*["'][^>]*>`),
+	}
+)
+
+// enrichIngredientSections backfills ingredient section headers from the HTML DOM
+// when JSON-LD returned a flat ungrouped ingredient list.
+func enrichIngredientSections(ingredients []RecipeIngredient, rawHTML string) []RecipeIngredient {
+	if len(ingredients) == 0 || rawHTML == "" {
+		return ingredients
+	}
+	for _, ing := range ingredients {
+		if strings.TrimSpace(ing.Section) != "" {
+			return ingredients
+		}
+	}
+	domItems := extractDOMIngredientGroups(rawHTML)
+	hasSection := false
+	for _, item := range domItems {
+		if item.Section != "" {
+			hasSection = true
+			break
+		}
+	}
+	if !hasSection {
+		return ingredients
+	}
+	return applyDOMIngredientSections(ingredients, domItems)
+}
+
+func extractDOMIngredientGroups(rawHTML string) []RecipeIngredient {
+	if strings.Contains(strings.ToLower(rawHTML), "wprm-recipe-ingredient-group") {
+		if items := extractWPRMIngredientGroups(rawHTML); len(items) > 0 {
+			return items
+		}
+	}
+	for _, re := range domContainerOpenRes {
+		if block := extractBalancedDivBlock(re, rawHTML); block != "" {
+			items := extractHeadingGroupedListItems(block)
+			for _, it := range items {
+				if it.Section != "" {
+					return items
+				}
+			}
+		}
+	}
+	return nil
+}
+
+type domTokenKind int
+
+const (
+	domTokenGroupStart domTokenKind = iota
+	domTokenHeading
+	domTokenItem
+)
+
+type domTokenEvent struct {
+	pos  int
+	kind domTokenKind
+	text string
+}
+
+func extractWPRMIngredientGroups(rawHTML string) []RecipeIngredient {
+	slice := extractBalancedDivBlock(wprmContainerOpenRe, rawHTML)
+	if slice == "" {
+		lower := strings.ToLower(rawHTML)
+		idx := strings.Index(lower, "wprm-recipe-ingredient-group")
+		if idx < 0 {
+			return nil
+		}
+		start := strings.LastIndex(lower[:idx], "<div")
+		if start < 0 {
+			start = idx
+		}
+		tail := rawHTML[start:]
+		tailLower := strings.ToLower(tail)
+		stop := len(tail)
+		for _, marker := range []string{
+			"wprm-recipe-instructions-container",
+			"wprm-recipe-instruction-group",
+			"wprm-recipe-notes-container",
+		} {
+			if pos := strings.Index(tailLower, marker); pos >= 0 && pos < stop {
+				stop = pos
+			}
+		}
+		slice = tail[:stop]
+	}
+
+	var events []domTokenEvent
+	for _, loc := range wprmGroupStartRe.FindAllStringIndex(slice, -1) {
+		events = append(events, domTokenEvent{pos: loc[0], kind: domTokenGroupStart})
+	}
+	for _, m := range wprmGroupNameRe.FindAllStringSubmatchIndex(slice, -1) {
+		if len(m) >= 4 && m[2] >= 0 {
+			if name := cleanDOMSectionHeader(slice[m[2]:m[3]]); name != "" {
+				events = append(events, domTokenEvent{pos: m[0], kind: domTokenHeading, text: name})
+			}
+		}
+	}
+	for _, m := range wprmIngredientLiRe.FindAllStringSubmatchIndex(slice, -1) {
+		if len(m) >= 4 && m[2] >= 0 {
+			if text := decodeCleanText(slice[m[2]:m[3]]); text != "" {
+				events = append(events, domTokenEvent{pos: m[0], kind: domTokenItem, text: text})
+			}
+		}
+	}
+
+	sort.Slice(events, func(i, j int) bool { return events[i].pos < events[j].pos })
+
+	var out []RecipeIngredient
+	var currentSection string
+	for _, ev := range events {
+		switch ev.kind {
+		case domTokenGroupStart:
+			currentSection = ""
+		case domTokenHeading:
+			currentSection = ev.text
+		case domTokenItem:
+			out = append(out, RecipeIngredient{Text: ev.text, Section: currentSection})
+		}
+	}
+	return out
+}
+
+func extractHeadingGroupedListItems(containerHTML string) []RecipeIngredient {
+	var events []domTokenEvent
+	for _, m := range domHeadingRe.FindAllStringSubmatchIndex(containerHTML, -1) {
+		if len(m) >= 4 && m[2] >= 0 {
+			if name := cleanDOMSectionHeader(containerHTML[m[2]:m[3]]); name != "" {
+				events = append(events, domTokenEvent{pos: m[0], kind: domTokenHeading, text: name})
+			}
+		}
+	}
+	for _, m := range domPStrongRe.FindAllStringSubmatchIndex(containerHTML, -1) {
+		if len(m) >= 4 && m[2] >= 0 {
+			if name := cleanDOMSectionHeader(containerHTML[m[2]:m[3]]); name != "" {
+				events = append(events, domTokenEvent{pos: m[0], kind: domTokenHeading, text: name})
+			}
+		}
+	}
+	for _, m := range domLiRe.FindAllStringSubmatchIndex(containerHTML, -1) {
+		if len(m) >= 4 && m[2] >= 0 {
+			if text := decodeCleanText(containerHTML[m[2]:m[3]]); text != "" {
+				events = append(events, domTokenEvent{pos: m[0], kind: domTokenItem, text: text})
+			}
+		}
+	}
+
+	sort.Slice(events, func(i, j int) bool { return events[i].pos < events[j].pos })
+
+	var out []RecipeIngredient
+	var currentSection string
+	for _, ev := range events {
+		switch ev.kind {
+		case domTokenHeading:
+			currentSection = ev.text
+		case domTokenItem:
+			out = append(out, RecipeIngredient{Text: ev.text, Section: currentSection})
+		}
+	}
+	return out
+}
+
+func extractBalancedDivBlock(openRe *regexp.Regexp, rawHTML string) string {
+	loc := openRe.FindStringIndex(rawHTML)
+	if loc == nil {
+		return ""
+	}
+	sub := rawHTML[loc[0]:]
+	depth := 0
+	for _, m := range divTagRe.FindAllStringSubmatchIndex(sub, -1) {
+		isClosing := len(m) >= 4 && m[2] >= 0 && m[3] > m[2]
+		if isClosing {
+			depth--
+		} else {
+			depth++
+		}
+		if depth == 0 {
+			return sub[:m[1]]
+		}
+	}
+	return ""
+}
+
+func cleanDOMSectionHeader(raw string) string {
+	cleaned := decodeCleanText(raw)
+	cleaned = strings.Trim(cleaned, ":#* -–—\t")
+	cleaned = strings.TrimSpace(cleaned)
+	if cleaned == "" || len(cleaned) > 65 {
+		return ""
+	}
+	lower := strings.ToLower(cleaned)
+	if lower == "ingredients" || lower == "ingredient" || lower == "shopping list" {
+		return ""
+	}
+	return cleaned
+}
+
+func applyDOMIngredientSections(ingredients, domItems []RecipeIngredient) []RecipeIngredient {
+	if len(ingredients) == 0 || len(domItems) == 0 {
+		return ingredients
+	}
+	ingWords := make([]map[string]struct{}, len(ingredients))
+	for i, ing := range ingredients {
+		ingWords[i] = normalizedMatchWords(ing.Text)
+	}
+	domWords := make([]map[string]struct{}, len(domItems))
+	for i, item := range domItems {
+		domWords[i] = normalizedMatchWords(item.Text)
+	}
+
+	if len(ingredients) == len(domItems) {
+		matches := 0
+		for i := range ingredients {
+			if wordOverlapScore(ingWords[i], domWords[i]) >= 0.4 {
+				matches++
+			}
+		}
+		if float64(matches)/float64(len(ingredients)) >= 0.6 {
+			out := make([]RecipeIngredient, len(ingredients))
+			for i := range ingredients {
+				out[i] = RecipeIngredient{Text: ingredients[i].Text, Section: domItems[i].Section}
+			}
+			return out
+		}
+	}
+
+	assigned := make([]string, len(ingredients))
+	matchedCount := 0
+	domCursor := 0
+	for i := range ingredients {
+		windowEnd := domCursor + 5
+		if windowEnd > len(domItems) {
+			windowEnd = len(domItems)
+		}
+		bestIdx := -1
+		bestScore := 0.0
+		for j := domCursor; j < windowEnd; j++ {
+			score := wordOverlapScore(ingWords[i], domWords[j])
+			if score > bestScore {
+				bestScore = score
+				bestIdx = j
+			}
+		}
+		if bestIdx >= 0 && bestScore >= 0.4 {
+			assigned[i] = domItems[bestIdx].Section
+			matchedCount++
+			domCursor = bestIdx + 1
+		}
+	}
+
+	if float64(matchedCount)/float64(len(ingredients)) < 0.5 {
+		return ingredients
+	}
+
+	for i := range assigned {
+		if assigned[i] == "" && i > 0 && i+1 < len(assigned) && assigned[i-1] != "" && assigned[i-1] == assigned[i+1] {
+			assigned[i] = assigned[i-1]
+		}
+	}
+
+	out := make([]RecipeIngredient, len(ingredients))
+	for i := range ingredients {
+		out[i] = RecipeIngredient{Text: ingredients[i].Text, Section: assigned[i]}
+	}
+	return out
+}
+
+func normalizedMatchWords(text string) map[string]struct{} {
+	words := make(map[string]struct{})
+	var cur strings.Builder
+	flush := func() {
+		if cur.Len() >= 2 {
+			words[cur.String()] = struct{}{}
+		}
+		cur.Reset()
+	}
+	for _, r := range strings.ToLower(text) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			cur.WriteRune(r)
+		} else {
+			flush()
+		}
+	}
+	flush()
+	return words
+}
+
+func wordOverlapScore(a, b map[string]struct{}) float64 {
+	if len(a) == 0 || len(b) == 0 {
+		return 0
+	}
+	inter := 0
+	for w := range a {
+		if _, ok := b[w]; ok {
+			inter++
+		}
+	}
+	if inter == 0 {
+		return 0
+	}
+	denom := len(a)
+	if len(b) < denom {
+		denom = len(b)
+	}
+	return float64(inter) / float64(denom)
+}
+
 func parseJSONLDInstructions(raw any) []RecipeInstruction {
 	var out []RecipeInstruction
 	stepNum := 1
@@ -605,13 +931,29 @@ func parseJSONLDNutrition(raw any) map[string]string {
 }
 
 var (
-	plainIngHeaderRe  = regexp.MustCompile(`(?i)^(?:#+\s*|\*\*|__)?(?:ingredients(?:\s*(?:\([^)]*\)|for\b[^:]*|-.*))?|what you(?:'ll)? need(?:\s*\([^)]*\))?|shopping list(?:\s*\([^)]*\))?)(?:\*\*|__)?\s*:?\s*$`)
-	plainInstHeaderRe = regexp.MustCompile(`(?i)^(?:#+\s*|\*\*|__)?(?:(?:quick|easy|simple|step-by-step)\s+)?(?:instructions|directions|method|preparation|steps|procedure|how to make(?:\s+[^:]*)?)(?:\s*\([^)]*\))?(?:\*\*|__)?\s*:?\s*$`)
-	plainStopHeaderRe = regexp.MustCompile(`(?i)^(?:#+\s*|\*\*|__)?(?:notes|recipe notes|chef'?s notes|nutrition(?:\s+facts|\s+info(?:rmation)?)?|serving ideas|serving suggestions|ways to serve|to serve|tips(?:\s*(?:and|&|/)\s*variations)?|variations|substitutions|storage|make[- ]ahead|close\s*/\s*call to action|call to action|video|comments|leave a (?:reply|comment)|did you make this)(?:\*\*|__)?\s*:?\s*$`)
-	numberedStepLineRe = regexp.MustCompile(`(?i)^(?:step\s*\d+[\s:.\-)+]+|\d+\s*[.\)\-:]\s*)\S+`)
-	measuredIngLineRe  = regexp.MustCompile(`(?i)^(?:[-*•◦▪▫▢]\s*)?(?:(?:\d+\s+)?\d+/\d+|\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?|[½⅓⅔¼¾⅛⅜⅝⅞]+|\d+\s*[½⅓⅔¼¾⅛⅜⅝⅞])\s*(?:\([^)]+\)\s*)?(?:cups?|c\.|tbsp\.?|tablespoons?|tsp\.?|teaspoons?|oz\.?|ounces?|lbs?\.?|pounds?|g|grams?|kg|ml|l|liters?|pinch(?:es)?|dash(?:es)?|cloves?|cans?|slices?|pieces?|stalks?|bunches?|heads?|sprigs?|packages?|pkgs?|jars?|bottles?|boxes?|bags?|sticks?|ears?|fillets?|breasts?|thighs?|medium|large|small|fresh|whole)\b`)
-	saltOrOptionalRe   = regexp.MustCompile(`(?i)^(?:[-*•◦▪▫▢]\s*)?(?:salt(?:\s+and\s+(?:black\s+)?pepper)?\b|optional\s*:|to taste\b)`)
+	plainIngHeaderRe         = regexp.MustCompile(`(?i)^(?:#+\s*|\*\*|__)?(?:ingredients(?:\s*(?:\([^)]*\)|for\b[^:]*|-.*))?|what you(?:'ll)? need(?:\s*\([^)]*\))?|shopping list(?:\s*\([^)]*\))?)(?:\*\*|__)?\s*:?\s*$`)
+	plainInstHeaderRe        = regexp.MustCompile(`(?i)^(?:#+\s*|\*\*|__)?(?:(?:quick|easy|simple|step-by-step)\s+)?(?:instructions|directions|method|preparation|steps|procedure|how to make(?:\s+[^:]*)?)(?:\s*\([^)]*\))?(?:\*\*|__)?\s*:?\s*$`)
+	plainStopHeaderRe        = regexp.MustCompile(`(?i)^(?:#+\s*|\*\*|__)?(?:notes|recipe notes|chef'?s notes|nutrition(?:\s+facts|\s+info(?:rmation)?)?|serving ideas|serving suggestions|ways to serve|to serve|tips(?:\s*(?:and|&|/)\s*variations)?|variations|substitutions|storage|make[- ]ahead|close\s*/\s*call to action|call to action|video|comments|leave a (?:reply|comment)|did you make this)(?:\*\*|__)?\s*:?\s*$`)
+	numberedStepLineRe       = regexp.MustCompile(`(?i)^(?:step\s*\d+[\s:.\-)+]+|\d+\s*[.\)\-:]\s+|\d+\s+(?:put|add|stir|mix|whisk|combine|beat|fold|knead|roll|cut|transfer|bake|cook|heat|preheat|melt|saute|sauté|simmer|boil|bring|pour|season|toss|serve|place|arrange|sprinkle|drizzle|garnish|remove|let|cool|chill|refrigerate|freeze|cover|uncover|drain|rinse|peel|chop|dice|slice|mince|grate|mash|puree|purée|blend|process|rub|brush|coat|dredge|fry|sear|brown|roast|broil|grill|steam|poach|marinate|soak|dissolve|reduce|thicken|strain|sift|grease|line|butter|flour|working|meanwhile|in|using|once|when|gradually|slowly|carefully)\b)\S*`)
+	measuredIngLineRe        = regexp.MustCompile(`(?i)^(?:[-*•◦▪▫▢]\s*)?(?:(?:about|approx\.?|approximately)\s+)?(?:(?:\d+\s+)?\d+/\d+|\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?|[½⅓⅔¼¾⅛⅜⅝⅞]+|\d+\s*[½⅓⅔¼¾⅛⅜⅝⅞]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|a|an)\s*(?:\([^)]+\)\s*)?(?:cups?|c\.|tbsp\.?|tablespoons?|tsp\.?|teaspoons?|oz\.?|ounces?|lbs?\.?|pounds?|g|grams?|kg|ml|l|liters?|pinch(?:es)?|dash(?:es)?|cloves?|cans?|slices?|pieces?|stalks?|bunches?|heads?|sprigs?|packages?|pkgs?|jars?|bottles?|boxes?|bags?|sticks?|ears?|fillets?|breasts?|thighs?|medium|large|small|fresh|whole|eggs?|egg\s+yolks?|egg\s+whites?|lemons?|limes?|oranges?|onions?|shallots?|avocados?|apples?|bananas?|potatoes?|sweet\s+potatoes?|carrots?|peppers?|jalape[ñn]os?|chil(?:i|e|ies)|tomatoes?|cucumbers?|zucchinis?|tortillas?|rolls?|buns?|bay\s+lea(?:f|ves))\b`)
+	saltOrOptionalRe         = regexp.MustCompile(`(?i)^(?:[-*•◦▪▫▢]\s*)?(?:(?:kosher\s+|sea\s+|fine\s+|coarse\s+|flaky\s+)?salt(?:\s+and\s+(?:(?:freshly\s+ground|cracked|coarse)\s+)?(?:black\s+|white\s+)?pepper)?\b|freshly\s+ground\s+(?:black\s+)?pepper\b|optional\s*:|to taste\b|for\s+(?:serving|garnish|dusting|greasing|the\s+pan)\b|cooking\s+spray\b|(?:extra-virgin\s+)?olive\s+oil\b|vegetable\s+oil\b|canola\s+oil\b|melted\s+butter\b|water\b)`)
+	ingContinuationStartRe   = regexp.MustCompile(`(?i)^(?:\([^)]*\)|or\b|and\b|plus\b|to\s+taste\b|for\s+(?:dusting|sprinkling|serving|garnish|greasing|the\s+pan|rolling)\b|extra\b|more\b|divided\b|optional\b|at\s+room\s+temperature\b|room\s+temperature\b|softened\b|melted\b|diced\b|chopped\b|minced\b|sliced\b|grated\b|shredded\b|beaten\b|peeled\b|seeded\b|halved\b|quartered\b|rinsed\b|drained\b|undrained\b|packed\b|sifted\b|trimmed\b|scrubbed\b|cored\b|pitted\b|crushed\b|toasted\b|warmed\b|chilled\b|thawed\b|cut\s+into\b|broken\s+into\b|torn\s+into\b|such\s+as\b|preferably\b|see\s+note\b|if\s+desired\b|if\s+using\b|adjusted\b)`)
+	ingPrevContinuationEndRe = regexp.MustCompile(`(?i)(?:\b(?:plus|and|or|with|into|for|of|to|from|in|on|at|as|about|approx\.?)|[,/\-&])$`)
 )
+
+func isIngredientContinuationLine(prevText, rawCandidate, cleanedCandidate string, bulletRe *regexp.Regexp) bool {
+	if bulletRe.MatchString(rawCandidate) {
+		return false
+	}
+	hasUnclosedParen := strings.Count(prevText, "(") > strings.Count(prevText, ")")
+	if hasUnclosedParen || ingPrevContinuationEndRe.MatchString(prevText) {
+		return true
+	}
+	if measuredIngLineRe.MatchString(rawCandidate) || saltOrOptionalRe.MatchString(rawCandidate) {
+		return false
+	}
+	return ingContinuationStartRe.MatchString(cleanedCandidate)
+}
 
 // ExtractRecipeFromText extracts Ingredients and Instructions sections from Markdown/plaintext,
 // including conversational headers (e.g., "Ingredients (shopper-friendly list)", "Quick method")
@@ -629,6 +971,7 @@ func ExtractRecipeFromText(rawText, fallbackTitle, sourceURL string) *RecipeData
 	mode := "preamble" // "preamble" | "ing" | "inst" | "stop"
 	currentSection := ""
 	stepNum := 1
+	instructionsUseNumberedSteps := false
 	bulletRe := regexp.MustCompile(`^(?:[-*•◦▪▫▢]|\[\s*[xX]?\s*\])\s*`)
 
 	for _, line := range lines {
@@ -680,6 +1023,8 @@ func ExtractRecipeFromText(rawText, fallbackTitle, sourceURL string) *RecipeData
 			// If numbered steps begin directly after bulleted ingredients without an explicit instructions header, switch to inst
 			if len(ingredients) >= 2 && numberedStepLineRe.MatchString(trimmed) && !measuredIngLineRe.MatchString(trimmed) {
 				mode = "inst"
+				currentSection = ""
+				instructionsUseNumberedSteps = true
 				cleaned := strings.TrimSpace(stepPrefixRe.ReplaceAllString(bulletRe.ReplaceAllString(trimmed, ""), ""))
 				if len(cleaned) >= 8 {
 					instructions = append(instructions, RecipeInstruction{
@@ -698,10 +1043,16 @@ func ExtractRecipeFromText(rawText, fallbackTitle, sourceURL string) *RecipeData
 			}
 			cleaned := strings.TrimSpace(bulletRe.ReplaceAllString(trimmed, ""))
 			if cleaned != "" && len(cleaned) < 200 && !strings.HasPrefix(cleaned, "![") {
-				ingredients = append(ingredients, RecipeIngredient{
-					Text:    cleaned,
-					Section: currentSection,
-				})
+				if len(ingredients) > 0 &&
+					ingredients[len(ingredients)-1].Section == currentSection &&
+					isIngredientContinuationLine(ingredients[len(ingredients)-1].Text, trimmed, cleaned, bulletRe) {
+					ingredients[len(ingredients)-1].Text = strings.TrimSpace(ingredients[len(ingredients)-1].Text + " " + cleaned)
+				} else {
+					ingredients = append(ingredients, RecipeIngredient{
+						Text:    cleaned,
+						Section: currentSection,
+					})
+				}
 			}
 		case "inst":
 			if strings.HasPrefix(trimmed, "![") {
@@ -712,6 +1063,21 @@ func ExtractRecipeFromText(rawText, fallbackTitle, sourceURL string) *RecipeData
 				!strings.ContainsAny(trimmed, "0123456789") {
 				currentSection = headerClean
 				continue
+			}
+			isNumberedStep := numberedStepLineRe.MatchString(trimmed)
+			isBulletedStep := bulletRe.MatchString(trimmed)
+			if isNumberedStep {
+				instructionsUseNumberedSteps = true
+			}
+			if !isNumberedStep && !isBulletedStep && len(instructions) > 0 &&
+				instructions[len(instructions)-1].Section == currentSection {
+				prevText := instructions[len(instructions)-1].Text
+				prevEndsSentence := strings.HasSuffix(prevText, ".") || strings.HasSuffix(prevText, "!") ||
+					strings.HasSuffix(prevText, "?") || strings.HasSuffix(prevText, "\"") || strings.HasSuffix(prevText, "”")
+				if instructionsUseNumberedSteps || !prevEndsSentence {
+					instructions[len(instructions)-1].Text = strings.TrimSpace(prevText + " " + trimmed)
+					continue
+				}
 			}
 			cleaned := strings.TrimSpace(stepPrefixRe.ReplaceAllString(bulletRe.ReplaceAllString(trimmed, ""), ""))
 			if len(cleaned) >= 8 {
@@ -741,7 +1107,10 @@ func ExtractRecipeFromText(rawText, fallbackTitle, sourceURL string) *RecipeData
 			if plainStopHeaderRe.MatchString(trimmed) && len(fallbackIngs) >= 2 && len(fallbackInsts) >= 1 {
 				break
 			}
-			if numberedStepLineRe.MatchString(trimmed) && (!measuredIngLineRe.MatchString(trimmed) || seenStep || len(fallbackIngs) >= 2) {
+			isNumbered := numberedStepLineRe.MatchString(trimmed)
+			isMeasured := measuredIngLineRe.MatchString(trimmed)
+			isSaltOrOpt := saltOrOptionalRe.MatchString(trimmed)
+			if isNumbered && (!isMeasured || seenStep || len(fallbackIngs) >= 2) {
 				seenStep = true
 				cleaned := strings.TrimSpace(stepPrefixRe.ReplaceAllString(bulletRe.ReplaceAllString(trimmed, ""), ""))
 				if len(cleaned) >= 8 {
@@ -753,9 +1122,15 @@ func ExtractRecipeFromText(rawText, fallbackTitle, sourceURL string) *RecipeData
 				}
 				continue
 			}
-			if !seenStep && (measuredIngLineRe.MatchString(trimmed) || saltOrOptionalRe.MatchString(trimmed) || bulletRe.MatchString(trimmed)) {
+			if seenStep && !isNumbered && len(fallbackInsts) > 0 {
+				fallbackInsts[len(fallbackInsts)-1].Text = strings.TrimSpace(fallbackInsts[len(fallbackInsts)-1].Text + " " + trimmed)
+				continue
+			}
+			if !seenStep {
 				cleaned := strings.TrimSpace(bulletRe.ReplaceAllString(trimmed, ""))
-				if cleaned != "" && len(cleaned) < 180 && (measuredIngLineRe.MatchString(trimmed) || saltOrOptionalRe.MatchString(trimmed)) {
+				if len(fallbackIngs) > 0 && isIngredientContinuationLine(fallbackIngs[len(fallbackIngs)-1].Text, trimmed, cleaned, bulletRe) {
+					fallbackIngs[len(fallbackIngs)-1].Text = strings.TrimSpace(fallbackIngs[len(fallbackIngs)-1].Text + " " + cleaned)
+				} else if cleaned != "" && len(cleaned) < 180 && (isMeasured || isSaltOrOpt) {
 					fallbackIngs = append(fallbackIngs, RecipeIngredient{Text: cleaned})
 				}
 			}

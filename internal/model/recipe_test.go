@@ -326,3 +326,182 @@ INGREDIENTS
 	}
 }
 
+func TestExtractRecipeFromTextJoinsMultilineCookbookIngredientsAndSteps(t *testing.T) {
+	sconesOCR := `WHOLE-WHEAT MOLASSES SCONES
+Serve these scones warm or cold, split, and topped with crème fraîche
+or thick cream and "Dumbledor" Blueberry and Honey Jelly (page 117)
+or Spiced Plum Jelly (page 120). They are best eaten on the day they
+are made.
+MAKES FOURTEEN
+PREP AND COOK 30 MINUTES
+INGREDIENTS
+3 cups whole-wheat bread flour plus
+extra for dusting and sprinkling
+(optional)
+¼ cup butter, diced
+About ¼ cup light brown sugar
+3 teaspoons baking powder
+½ cup plain yogurt
+2 tablespoons blackstrap molasses
+1 egg, beaten
+1 Put the flour in a mixing bowl or a food
+processor. Add the butter and rub in with
+your fingertips or process until the mixture
+resembles fine bread crumbs. Stir in the sugar
+and baking powder.
+2 Stir the baking soda into the yogurt, then
+add to the flour mixture with the blackstrap
+molasses. Gradually mix in enough of the
+beaten egg to form a soft but not sticky
+dough.
+3 Knead lightly, then roll out on a lightly
+floured surface until ¾-inch thick. Working
+quickly, cut out 2-inch circles using a plain
+cookie cutter. Transfer to a greased baking
+sheet. Re-knead the trimmings and continue
+rolling and stamping out until all the mixture
+has been used.
+4 Add to the baking sheet and sprinkle the
+tops with a little extra flour or leave plain,
+if desired. Bake in a preheated oven, 425°F,
+for 6 to 8 minutes until well risen and
+browned.`
+
+	rec := ExtractRecipeFromText(sconesOCR, "WHOLE-WHEAT MOLASSES SCONES", "")
+	if rec == nil {
+		t.Fatalf("expected non-nil recipe from multiline cookbook OCR")
+	}
+	if len(rec.Ingredients) != 7 {
+		t.Fatalf("expected 7 ingredients, got %d: %+v", len(rec.Ingredients), rec.Ingredients)
+	}
+	wantFirstIng := "3 cups whole-wheat bread flour plus extra for dusting and sprinkling (optional)"
+	if rec.Ingredients[0].Text != wantFirstIng {
+		t.Errorf("expected first ingredient %q, got %q", wantFirstIng, rec.Ingredients[0].Text)
+	}
+	if rec.Ingredients[6].Text != "1 egg, beaten" {
+		t.Errorf("expected 7th ingredient %q, got %q", "1 egg, beaten", rec.Ingredients[6].Text)
+	}
+	if len(rec.Instructions) != 4 {
+		t.Fatalf("expected 4 instructions, got %d: %+v", len(rec.Instructions), rec.Instructions)
+	}
+	if !strings.HasPrefix(rec.Instructions[0].Text, "Put the flour in a mixing bowl or a food processor.") ||
+		!strings.HasSuffix(rec.Instructions[0].Text, "Stir in the sugar and baking powder.") {
+		t.Errorf("unexpected step 1 text: %q", rec.Instructions[0].Text)
+	}
+	if !strings.HasSuffix(rec.Instructions[3].Text, "until well risen and browned.") {
+		t.Errorf("unexpected step 4 text: %q", rec.Instructions[3].Text)
+	}
+}
+
+func TestExtractRecipeFromHTMLBackfillsDOMIngredientSections(t *testing.T) {
+	tests := []struct {
+		name         string
+		rawHTML      string
+		wantSections []string
+	}{
+		{
+			name: "WPRM groups with instruction group boundary",
+			rawHTML: `<html><head><script type="application/ld+json">{
+				"@context": "https://schema.org",
+				"@type": "Recipe",
+				"name": "Pork Medallions",
+				"recipeIngredient": [
+					"1 pork tenderloin",
+					"3 tablespoons flour",
+					"12 ounces mushrooms",
+					"1 shallot, minced"
+				],
+				"recipeInstructions": ["Sear pork and make gravy."]
+			}</script></head><body>
+				<div class="wprm-recipe-ingredients-container">
+					<div class="wprm-recipe-ingredient-group">
+						<h4 class="wprm-recipe-group-name">PORK</h4>
+						<ul>
+							<li class="wprm-recipe-ingredient"><div></div><span>1</span> pork tenderloin</li>
+							<li class="wprm-recipe-ingredient">3 tablespoons flour</li>
+						</ul>
+					</div>
+					<div class="wprm-recipe-ingredient-group">
+						<h4 class="wprm-recipe-group-name">MUSHROOM GRAVY</h4>
+						<ul>
+							<li class="wprm-recipe-ingredient">12 ounces mushrooms</li>
+							<li class="wprm-recipe-ingredient">1 shallot, minced</li>
+						</ul>
+					</div>
+				</div>
+				<div class="wprm-recipe-instructions-container">
+					<div class="wprm-recipe-instruction-group">
+						<h4 class="wprm-recipe-group-name">COOK</h4>
+					</div>
+				</div>
+			</body></html>`,
+			wantSections: []string{"PORK", "PORK", "MUSHROOM GRAVY", "MUSHROOM GRAVY"},
+		},
+		{
+			name: "Tasty Recipes headings and p strong",
+			rawHTML: `<html><head><script type="application/ld+json">{
+				"@context": "https://schema.org",
+				"@type": "Recipe",
+				"name": "Peanut Noodles",
+				"recipeIngredient": [
+					"8 oz rice noodles",
+					"2 cups cabbage",
+					"1/2 cup peanut butter",
+					"2 tbsp soy sauce"
+				],
+				"recipeInstructions": ["Cook noodles and toss."]
+			}</script></head><body>
+				<div class="tasty-recipes-ingredients">
+					<h3>Ingredients</h3>
+					<div class="tasty-recipes-ingredients-body">
+						<h4>For the Noodles:</h4>
+						<ul><li>8 oz rice noodles</li><li>2 cups cabbage</li></ul>
+						<p><strong>Peanut Sauce</strong></p>
+						<ul><li>1/2 cup peanut butter</li><li>2 tbsp soy sauce</li></ul>
+					</div>
+				</div>
+			</body></html>`,
+			wantSections: []string{"For the Noodles", "For the Noodles", "Peanut Sauce", "Peanut Sauce"},
+		},
+		{
+			name: "Unrelated DOM recipe does not corrupt JSON-LD",
+			rawHTML: `<html><head><script type="application/ld+json">{
+				"@context": "https://schema.org",
+				"@type": "Recipe",
+				"name": "Chocolate Cake",
+				"recipeIngredient": ["2 cups flour", "1 cup cocoa", "2 cups sugar"],
+				"recipeInstructions": ["Bake."]
+			}</script></head><body>
+				<div class="wprm-recipe-ingredient-group">
+					<h4 class="wprm-recipe-group-name">SALSA</h4>
+					<ul>
+						<li class="wprm-recipe-ingredient">4 roma tomatoes</li>
+						<li class="wprm-recipe-ingredient">1 jalapeno</li>
+						<li class="wprm-recipe-ingredient">1/2 red onion</li>
+					</ul>
+				</div>
+			</body></html>`,
+			wantSections: []string{"", "", ""},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := ExtractRecipeFromHTML(tc.rawHTML, "https://example.com/recipe", "Fallback")
+			if rec == nil {
+				t.Fatalf("expected non-nil recipe")
+			}
+			if len(rec.Ingredients) != len(tc.wantSections) {
+				t.Fatalf("got %d ingredients, want %d", len(rec.Ingredients), len(tc.wantSections))
+			}
+			for i, want := range tc.wantSections {
+				if rec.Ingredients[i].Section != want {
+					t.Errorf("ingredient[%d] (%q) section = %q, want %q", i, rec.Ingredients[i].Text, rec.Ingredients[i].Section, want)
+				}
+			}
+		})
+	}
+}
+
+
+

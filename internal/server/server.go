@@ -62,6 +62,8 @@ func (s *Server) Handler() http.Handler {
 	publicMux.HandleFunc("GET /handoff/{token}", s.handleHandoffReader)
 	publicMux.HandleFunc("GET /handoff/{token}/blob", s.handleHandoffBlob)
 	publicMux.HandleFunc("POST /api/v1/handoff", s.handleCreateHandoff)
+	publicMux.HandleFunc("GET /api/v1/handoff/targets", s.handleListHandoffTargets)
+	publicMux.HandleFunc("GET /api/v1/handoff/stream", s.handleHandoffStream)
 	publicMux.HandleFunc("GET /api/v1/handoff/pending", s.handleGetPendingHandoff)
 	publicMux.HandleFunc("POST /api/v1/handoff/{id}/ack", s.handleAckHandoff)
 
@@ -134,6 +136,16 @@ type statusResponseWriter struct {
 func (rw *statusResponseWriter) WriteHeader(code int) {
 	rw.status = code
 	rw.ResponseWriter.WriteHeader(code)
+}
+
+func (rw *statusResponseWriter) Flush() {
+	if fl, ok := rw.ResponseWriter.(http.Flusher); ok {
+		fl.Flush()
+	}
+}
+
+func (rw *statusResponseWriter) Unwrap() http.ResponseWriter {
+	return rw.ResponseWriter
 }
 
 // ───────────────────────────────────────────────────────────
@@ -371,6 +383,12 @@ func (s *Server) handleCaptureMultipart(w http.ResponseWriter, r *http.Request) 
 	// speech recognition itself; this is purely a wire field.
 	if et := r.FormValue("extracted_text"); et != "" {
 		item.ExtractedText = et
+	}
+	if rawMeta := strings.TrimSpace(r.FormValue("metadata")); rawMeta != "" {
+		var incoming map[string]any
+		if err := json.Unmarshal([]byte(rawMeta), &incoming); err == nil && len(incoming) > 0 {
+			item.Metadata = mergeMetadataJSON(item.Metadata, incoming)
+		}
 	}
 	// Capture time + camera info from EXIF — same flow as the CLI
 	// ingest path. Skipped when the bytes don't decode as EXIF.

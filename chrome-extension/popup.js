@@ -1249,12 +1249,27 @@ function extractRecipeFromPlaintext(rawText, fallbackTitle = "Recipe", sourceUrl
   const stopHeaderRe =
     /^(?:#+\s*|\*\*|__)?(?:notes|recipe notes|chef'?s notes|nutrition(?:\s+facts|\s+info(?:rmation)?)?|serving ideas|serving suggestions|ways to serve|to serve|tips(?:\s*(?:and|&|\/)\s*variations)?|variations|substitutions|storage|make[- ]ahead|close\s*\/\s*call to action|call to action|video|comments|leave a (?:reply|comment)|did you make this)(?:\*\*|__)?\s*:?\s*$/i;
   const bulletRe = /^(?:[-*•◦▪▫▢]|\[\s*[xX]?\s*\])\s*/;
-  const stepPrefixRe = /^(?:step\s*\d+[\s:.\-)+]*|\d+[\s.\)\-]+)\s*/i;
-  const numberedStepLineRe = /^(?:step\s*\d+[\s:.\-)+]+|\d+[\s.\)\-]+)\s*\S+/i;
+  const bulletLineRe = /^(?:[-*•◦▪▫▢]|\[\s*[xX]?\s*\])\s+/;
+  const stepPrefixRe = /^(?:step\s*\d+[\s:.\-)+]*|\d+\s*[.\)\-:]\s*|\d+\s+)\s*/i;
+  const numberedStepLineRe =
+    /^(?:step\s*\d+[\s:.\-)+]+|\d+\s*[.\)\-:]\s+|\d+\s+(?:put|add|stir|mix|whisk|combine|beat|fold|knead|roll|cut|transfer|bake|cook|heat|preheat|melt|saute|sauté|simmer|boil|bring|pour|season|toss|serve|place|arrange|sprinkle|drizzle|garnish|remove|let|cool|chill|refrigerate|freeze|cover|uncover|drain|rinse|peel|chop|dice|slice|mince|grate|mash|puree|purée|blend|process|rub|brush|coat|dredge|fry|sear|brown|roast|broil|grill|steam|poach|marinate|soak|dissolve|reduce|thicken|strain|sift|grease|line|butter|flour|working|meanwhile|in|using|once|when|gradually|slowly|carefully)\b)\S*/i;
   const measuredIngLineRe =
-    /^(?:[-*•◦▪▫▢]\s*)?(?:(?:\d+\s+)?\d+\/\d+|\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?|[½⅓⅔¼¾⅛⅜⅝⅞])\s*(?:cups?|c\.|tbsp\.?|tablespoons?|tsp\.?|teaspoons?|oz\.?|ounces?|lbs?\.?|pounds?|g|grams?|kg|ml|l|liters?|pinch(?:es)?|dash(?:es)?|cloves?|cans?|slices?|pieces?|stalks?|bunches?|heads?|sprigs?|packages?|pkgs?|medium|large|small|fresh|whole)\b/i;
+    /^(?:[-*•◦▪▫▢]\s*)?(?:(?:about|approx\.?|approximately)\s+)?(?:(?:\d+\s+)?\d+\/\d+|\d+(?:\.\d+)?(?:\s*[-–]\s*\d+(?:\.\d+)?)?|[½⅓⅔¼¾⅛⅜⅝⅞]+|\d+\s*[½⅓⅔¼¾⅛⅜⅝⅞]|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|a|an)\s*(?:\([^)]+\)\s*)?(?:cups?|c\.|tbsp\.?|tablespoons?|tsp\.?|teaspoons?|oz\.?|ounces?|lbs?\.?|pounds?|g|grams?|kg|ml|l|liters?|pinch(?:es)?|dash(?:es)?|cloves?|cans?|slices?|pieces?|stalks?|bunches?|heads?|sprigs?|packages?|pkgs?|jars?|bottles?|boxes?|bags?|sticks?|ears?|fillets?|breasts?|thighs?|medium|large|small|fresh|whole|eggs?|egg\s+yolks?|egg\s+whites?|lemons?|limes?|oranges?|onions?|shallots?|avocados?|apples?|bananas?|potatoes?|sweet\s+potatoes?|carrots?|peppers?|jalape[ñn]os?|chil(?:i|e|ies)|tomatoes?|cucumbers?|zucchinis?|tortillas?|rolls?|buns?|bay\s+lea(?:f|ves))\b/i;
   const saltOrOptionalRe =
-    /^(?:[-*•◦▪▫▢]\s*)?(?:salt(?:\s+and\s+(?:black\s+)?pepper)?\b|optional\s*:|to taste\b)/i;
+    /^(?:[-*•◦▪▫▢]\s*)?(?:(?:kosher\s+|sea\s+|fine\s+|coarse\s+|flaky\s+)?salt(?:\s+and\s+(?:(?:freshly\s+ground|cracked|coarse)\s+)?(?:black\s+|white\s+)?pepper)?\b|freshly\s+ground\s+(?:black\s+)?pepper\b|optional\s*:|to taste\b|for\s+(?:serving|garnish|dusting|greasing|the\s+pan)\b|cooking\s+spray\b|(?:extra-virgin\s+)?olive\s+oil\b|vegetable\s+oil\b|canola\s+oil\b|melted\s+butter\b|water\b)/i;
+  const ingContinuationStartRe =
+    /^(?:\([^)]*\)|or\b|and\b|plus\b|to\s+taste\b|for\s+(?:dusting|sprinkling|serving|garnish|greasing|the\s+pan|rolling)\b|extra\b|more\b|divided\b|optional\b|at\s+room\s+temperature\b|room\s+temperature\b|softened\b|melted\b|diced\b|chopped\b|minced\b|sliced\b|grated\b|shredded\b|beaten\b|peeled\b|seeded\b|halved\b|quartered\b|rinsed\b|drained\b|undrained\b|packed\b|sifted\b|trimmed\b|scrubbed\b|cored\b|pitted\b|crushed\b|toasted\b|warmed\b|chilled\b|thawed\b|cut\s+into\b|broken\s+into\b|torn\s+into\b|such\s+as\b|preferably\b|see\s+note\b|if\s+desired\b|if\s+using\b|adjusted\b)/i;
+  const ingPrevContinuationEndRe =
+    /(?:\b(?:plus|and|or|with|into|for|of|to|from|in|on|at|as|about|approx\.?)|[,\/\-&])$/i;
+
+  function isIngredientContinuation(prevText, rawCandidate, cleanedCandidate) {
+    if (bulletLineRe.test(rawCandidate)) return false;
+    const openParens = (prevText.match(/\(/g) || []).length;
+    const closeParens = (prevText.match(/\)/g) || []).length;
+    if (openParens > closeParens || ingPrevContinuationEndRe.test(prevText)) return true;
+    if (measuredIngLineRe.test(rawCandidate) || saltOrOptionalRe.test(rawCandidate)) return false;
+    return ingContinuationStartRe.test(cleanedCandidate);
+  }
 
   let mode = "preamble";
   let currentSection = null;
@@ -1264,6 +1279,7 @@ function extractRecipeFromPlaintext(rawText, fallbackTitle = "Recipe", sourceUrl
   let ingredients = [];
   let instructions = [];
   let stepNum = 1;
+  let instructionsUseNumberedSteps = false;
 
   for (const line of lines) {
     const headerClean = line.replace(/^[#*_\-•▪◦▢▫:\s]+|[#*_\-•▪◦▢▫:\s]+$/g, "").trim();
@@ -1297,6 +1313,8 @@ function extractRecipeFromPlaintext(rawText, fallbackTitle = "Recipe", sourceUrl
     } else if (mode === "ing") {
       if (ingredients.length >= 2 && numberedStepLineRe.test(line) && !measuredIngLineRe.test(line)) {
         mode = "inst";
+        currentSection = null;
+        instructionsUseNumberedSteps = true;
         const cleaned = line.replace(bulletRe, "").replace(stepPrefixRe, "").trim();
         if (cleaned.length >= 8) {
           instructions.push({ stepNumber: stepNum++, title: null, text: cleaned, section: null });
@@ -1315,7 +1333,12 @@ function extractRecipeFromPlaintext(rawText, fallbackTitle = "Recipe", sourceUrl
       }
       const cleaned = line.replace(bulletRe, "").trim();
       if (cleaned && cleaned.length < 200 && !cleaned.startsWith("![")) {
-        ingredients.push({ text: cleaned, section: currentSection });
+        const lastIng = ingredients[ingredients.length - 1];
+        if (lastIng && lastIng.section === currentSection && isIngredientContinuation(lastIng.text, line, cleaned)) {
+          lastIng.text = `${lastIng.text} ${cleaned}`.trim();
+        } else {
+          ingredients.push({ text: cleaned, section: currentSection });
+        }
       }
     } else if (mode === "inst") {
       if (line.startsWith("![")) continue;
@@ -1326,6 +1349,17 @@ function extractRecipeFromPlaintext(rawText, fallbackTitle = "Recipe", sourceUrl
       ) {
         currentSection = headerClean;
         continue;
+      }
+      const isNumberedStep = numberedStepLineRe.test(line);
+      const isBulletedStep = bulletLineRe.test(line);
+      if (isNumberedStep) instructionsUseNumberedSteps = true;
+      const lastInst = instructions[instructions.length - 1];
+      if (!isNumberedStep && !isBulletedStep && lastInst && lastInst.section === currentSection) {
+        const prevEndsSentence = /[.!?"”]$/.test(lastInst.text);
+        if (instructionsUseNumberedSteps || !prevEndsSentence) {
+          lastInst.text = `${lastInst.text} ${line.trim()}`.trim();
+          continue;
+        }
       }
       const cleaned = line.replace(bulletRe, "").replace(stepPrefixRe, "").trim();
       if (cleaned.length >= 8) {
@@ -1856,9 +1890,149 @@ function extractRecipeFromPageDOM() {
     }
   });
 
+  const cleanDOMSectionHeading = (raw) => {
+    const cleaned = cleanSectionHeader(decodeEntities(raw || ""));
+    if (!cleaned || cleaned.length > 65) return null;
+    const lower = cleaned.toLowerCase();
+    if (lower === "ingredients" || lower === "ingredient" || lower === "shopping list") {
+      return null;
+    }
+    return cleaned;
+  };
+
+  const extractDOMIngredientGroups = () => {
+    // Strategy A: WP Recipe Maker explicit groups
+    const wprmContainer = document.querySelector(".wprm-recipe-ingredients-container");
+    const wprmScope = wprmContainer || document;
+    const wprmGroups = wprmScope.querySelectorAll(".wprm-recipe-ingredient-group");
+    if (wprmGroups.length > 0) {
+      const grouped = [];
+      wprmGroups.forEach((group) => {
+        const groupNameEl = group.querySelector(".wprm-recipe-group-name");
+        const section = groupNameEl ? cleanDOMSectionHeading(groupNameEl.textContent) : null;
+        group.querySelectorAll(".wprm-recipe-ingredient").forEach((el) => {
+          const text = decodeEntities(el.textContent);
+          if (text) grouped.push({ text, section });
+        });
+      });
+      if (grouped.length > 0) return grouped;
+    }
+
+    // Strategy B: Tasty Recipes, Mediavine Create, and generic ingredient containers
+    const containerSelectors = [
+      ".tasty-recipes-ingredients-body",
+      ".tasty-recipes-ingredients",
+      ".tasty-recipe-ingredients",
+      ".mv-create-ingredients",
+      ".ersIngredients",
+      ".recipe-ingredients",
+    ];
+    for (const sel of containerSelectors) {
+      const container = document.querySelector(sel);
+      if (!container) continue;
+      const items = [];
+      let currentSection = null;
+      const nodes = container.querySelectorAll("h2, h3, h4, h5, h6, p > strong, p > b, li");
+      nodes.forEach((node) => {
+        const tag = node.tagName.toLowerCase();
+        if (tag === "li") {
+          const text = decodeEntities(node.textContent);
+          if (text) items.push({ text, section: currentSection });
+        } else if (tag === "strong" || tag === "b") {
+          const parentText = decodeEntities(node.parentElement ? node.parentElement.textContent : "");
+          const ownText = decodeEntities(node.textContent);
+          if (parentText && ownText && parentText === ownText) {
+            const heading = cleanDOMSectionHeading(ownText);
+            if (heading) currentSection = heading;
+          }
+        } else {
+          const heading = cleanDOMSectionHeading(node.textContent);
+          if (heading) currentSection = heading;
+        }
+      });
+      if (items.some((i) => i.section)) return items;
+    }
+
+    return [];
+  };
+
+  const normalizedMatchWords = (text) => {
+    const words = new Set();
+    const parts = String(text || "").toLowerCase().match(/[a-z0-9]{2,}/g) || [];
+    parts.forEach((w) => words.add(w));
+    return words;
+  };
+
+  const wordOverlapScore = (a, b) => {
+    if (!a.size || !b.size) return 0;
+    let inter = 0;
+    a.forEach((w) => {
+      if (b.has(w)) inter++;
+    });
+    if (inter === 0) return 0;
+    return inter / Math.min(a.size, b.size);
+  };
+
+  const enrichIngredientsWithDOMSections = (ingredients) => {
+    if (!Array.isArray(ingredients) || ingredients.length === 0) return ingredients;
+    if (ingredients.some((i) => i.section && String(i.section).trim())) return ingredients;
+
+    const domItems = extractDOMIngredientGroups();
+    if (!domItems.some((i) => i.section)) return ingredients;
+
+    const ingWords = ingredients.map((i) => normalizedMatchWords(i.text));
+    const domWords = domItems.map((i) => normalizedMatchWords(i.text));
+
+    if (ingredients.length === domItems.length) {
+      let matches = 0;
+      for (let i = 0; i < ingredients.length; i++) {
+        if (wordOverlapScore(ingWords[i], domWords[i]) >= 0.4) matches++;
+      }
+      if (matches / ingredients.length >= 0.6) {
+        return ingredients.map((ing, i) => ({
+          text: ing.text,
+          section: domItems[i].section || null,
+        }));
+      }
+    }
+
+    const assigned = new Array(ingredients.length).fill(null);
+    let matchedCount = 0;
+    let domCursor = 0;
+    for (let i = 0; i < ingredients.length; i++) {
+      const windowEnd = Math.min(domItems.length, domCursor + 5);
+      let bestIdx = -1;
+      let bestScore = 0;
+      for (let j = domCursor; j < windowEnd; j++) {
+        const score = wordOverlapScore(ingWords[i], domWords[j]);
+        if (score > bestScore) {
+          bestScore = score;
+          bestIdx = j;
+        }
+      }
+      if (bestIdx >= 0 && bestScore >= 0.4) {
+        assigned[i] = domItems[bestIdx].section || null;
+        matchedCount++;
+        domCursor = bestIdx + 1;
+      }
+    }
+
+    if (matchedCount / ingredients.length < 0.5) return ingredients;
+
+    for (let i = 1; i < assigned.length - 1; i++) {
+      if (!assigned[i] && assigned[i - 1] && assigned[i - 1] === assigned[i + 1]) {
+        assigned[i] = assigned[i - 1];
+      }
+    }
+
+    return ingredients.map((ing, i) => ({ text: ing.text, section: assigned[i] }));
+  };
+
   for (const obj of candidates) {
     const title = extractText(obj.name || obj.headline) || document.title || "Recipe";
-    const ingredients = parseIngredientList(obj.recipeIngredient || obj.ingredients);
+    const ingredients = enrichIngredientsWithDOMSections(
+      parseIngredientList(obj.recipeIngredient || obj.ingredients)
+    );
     const instructions = parseInstructions(obj.recipeInstructions);
 
     if (ingredients.length > 0 || instructions.length > 0) {
@@ -1896,10 +2070,12 @@ function extractRecipeFromPageDOM() {
     const ingEls = microRoot.querySelectorAll(
       '[itemprop="recipeIngredient"], [itemprop="ingredients"]'
     );
-    const ingredients = Array.from(ingEls)
-      .map((el) => decodeEntities(el.textContent))
-      .filter(Boolean)
-      .map((text) => ({ text, section: null }));
+    const ingredients = enrichIngredientsWithDOMSections(
+      Array.from(ingEls)
+        .map((el) => decodeEntities(el.textContent))
+        .filter(Boolean)
+        .map((text) => ({ text, section: null }))
+    );
 
     const instEls = microRoot.querySelectorAll('[itemprop="recipeInstructions"]');
     const instructions = [];
@@ -1959,18 +2135,7 @@ function extractRecipeFromPageDOM() {
     '[class*="recipe-instruction"] li',
   ];
 
-  let domIngs = [];
-  const wprmGroups = document.querySelectorAll(".wprm-recipe-ingredient-group");
-  if (wprmGroups.length > 0) {
-    wprmGroups.forEach((group) => {
-      const groupNameEl = group.querySelector(".wprm-recipe-group-name");
-      const section = groupNameEl ? cleanSectionHeader(decodeEntities(groupNameEl.textContent)) : null;
-      group.querySelectorAll(".wprm-recipe-ingredient").forEach((el) => {
-        const text = decodeEntities(el.textContent);
-        if (text) domIngs.push({ text, section });
-      });
-    });
-  }
+  let domIngs = extractDOMIngredientGroups();
   if (domIngs.length < 2) {
     for (const sel of ingSelectors) {
       const els = document.querySelectorAll(sel);

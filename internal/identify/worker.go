@@ -395,6 +395,23 @@ func (w *Worker) processOne(ctx context.Context, item *model.Item, key string) e
 		item.ExtractedText = result.Transcript
 		changed = true
 	}
+	if len(result.Nature) > 0 && item.Nature() == nil {
+		var nat model.NatureData
+		if err := json.Unmarshal(result.Nature, &nat); err == nil && nat.HasContent() {
+			var metaMap map[string]any
+			if len(item.Metadata) > 0 {
+				_ = json.Unmarshal(item.Metadata, &metaMap)
+			}
+			if metaMap == nil {
+				metaMap = make(map[string]any)
+			}
+			metaMap["nature"] = &nat
+			if rawMeta, err := json.Marshal(metaMap); err == nil {
+				item.Metadata = rawMeta
+				changed = true
+			}
+		}
+	}
 	if item.Recipe() == nil {
 		if rec := model.ExtractOrLoadRecipe(item, ""); rec.HasContent() {
 			var metaMap map[string]any

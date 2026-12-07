@@ -55,7 +55,11 @@ deploy: build install-manpage install-completion install-chrome-host
 	@# every rebuild that changes deps / signature. Without this
 	@# the Mac app's `stash list` subprocess returns no output
 	@# and the items list renders empty.
-	codesign --force --sign - ~/.local/bin/$(BINARY)
+	@if security find-identity -v -p codesigning 2>/dev/null | grep -q "Stash Dev"; then \
+		codesign --force --sign "Stash Dev" ~/.local/bin/$(BINARY); \
+	else \
+		codesign --force --sign - ~/.local/bin/$(BINARY); \
+	fi
 	$(MAKE) install-launchd
 	@# Re-prime the Keychain ACL for the newly-installed binary.
 	@# Each deploy changes the binary's cdhash, which invalidates

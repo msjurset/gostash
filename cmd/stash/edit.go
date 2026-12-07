@@ -303,19 +303,24 @@ func runEdit(cmd *cobra.Command, args []string) error {
 			}
 		}
 
-		res, err := gClient.Query(ctx, apiKey, contextInfo, media, question)
+		followUpPrompt := question + "\n\n(System note: If your answer corrects or changes the identification/subject of this item — for example, the user asks you to reconsider the species or subject and you agree on a different identification — include a single line at the very end of your response in the exact format:\nUPDATED_TITLE: <corrected common name; include scientific name in parentheses when applicable>\nOtherwise, do NOT include UPDATED_TITLE.)"
+		res, err := gClient.Query(ctx, apiKey, contextInfo, media, followUpPrompt)
 		if err != nil {
 			return fmt.Errorf("gemini query: %w", err)
 		}
-
 
 		// Record usage for accounting/analytics
 		usageLedger := usage.New(config.Dir())
 		usageLedger.Record(res.Model, res.PromptTokens, res.CandidatesTokens)
 
+		cleanedAnswer, updatedTitle := extractUpdatedTitle(res.Answer)
+		if updatedTitle != "" {
+			item.Title = updatedTitle
+		}
+
 		now := time.Now().Format("2006-01-02 15:04")
 		sep := "\n\n--- Follow-up: " + now + " ---\n"
-		item.Notes += sep + question + "\n\n" + res.Answer
+		item.Notes += sep + question + "\n\n" + cleanedAnswer
 	}
 
 	if cmd.Flags().Changed("unarchive") {
@@ -411,4 +416,29 @@ func parseLocationFlag(raw string) (*model.Location, error) {
 		return nil, fmt.Errorf("--location: longitude %v out of range [-180, 180]", lon)
 	}
 	return &model.Location{Lat: lat, Lon: lon, Source: "manual"}, nil
+}
+
+// extractUpdatedTitle scans a follow-up AI answer for an explicit
+// "UPDATED_TITLE: <title>" directive line (case-insensitive, tolerating
+// markdown bold/italic wrappers), strips that directive line from the
+// answer text, and returns (cleanedAnswer, updatedTitle).
+func extractUpdatedTitle(answer string) (string, string) {
+	lines := strings.Split(answer, "\n")
+	var kept []string
+	var updatedTitle string
+	for _, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		unwrapped := strings.Trim(trimmed, "*_# ")
+		const prefix = "UPDATED_TITLE:"
+		if len(unwrapped) >= len(prefix) && strings.EqualFold(unwrapped[:len(prefix)], prefix) {
+			val := strings.TrimSpace(unwrapped[len(prefix):])
+			val = strings.Trim(val, "*_\"'` ")
+			if val != "" && !strings.EqualFold(val, "NONE") && !strings.EqualFold(val, "UNCHANGED") {
+				updatedTitle = val
+			}
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return strings.TrimSpace(strings.Join(kept, "\n")), updatedTitle
 }

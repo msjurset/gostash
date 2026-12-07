@@ -1,6 +1,8 @@
 package gemini
 
 import (
+	"bytes"
+	"encoding/json"
 	"strings"
 )
 
@@ -47,6 +49,14 @@ func Parse(raw string) IdentifyResult {
 			transcript = joined
 		}
 	}
+
+	natureLines := extractMultilineValue(lines, natureMarkers)
+	var nature json.RawMessage
+	if natureLines != nil {
+		joined := strings.TrimSpace(strings.Join(natureLines, "\n"))
+		nature = extractNatureJSON(joined)
+	}
+
 	transcriptLineSet := make(map[string]struct{}, len(transcriptLines))
 	for _, l := range transcriptLines {
 		transcriptLineSet[l] = struct{}{}
@@ -54,6 +64,10 @@ func Parse(raw string) IdentifyResult {
 	notesLineSet := make(map[string]struct{}, len(notesLines))
 	for _, l := range notesLines {
 		notesLineSet[l] = struct{}{}
+	}
+	natureLineSet := make(map[string]struct{}, len(natureLines))
+	for _, l := range natureLines {
+		natureLineSet[l] = struct{}{}
 	}
 
 	notesText := notes
@@ -69,10 +83,16 @@ func Parse(raw string) IdentifyResult {
 			if _, isTr := extractValue(line, transcriptMarkers); isTr {
 				continue
 			}
+			if _, isNat := extractValue(line, natureMarkers); isNat {
+				continue
+			}
 			if _, ok := transcriptLineSet[line]; ok {
 				continue
 			}
 			if _, ok := notesLineSet[line]; ok {
+				continue
+			}
+			if _, ok := natureLineSet[line]; ok {
 				continue
 			}
 			keep = append(keep, line)
@@ -89,6 +109,7 @@ func Parse(raw string) IdentifyResult {
 		Title:      strings.TrimSpace(title),
 		Notes:      notesText,
 		Transcript: transcript,
+		Nature:     nature,
 	}
 }
 
@@ -96,6 +117,7 @@ var (
 	titleMarkers      = []string{"TITLE", "Title", "Common Name", "Common name", "Name", "Subject"}
 	notesMarkers      = []string{"NOTES", "Notes", "Description", "Details"}
 	transcriptMarkers = []string{"TRANSCRIPT", "Transcript", "Text", "OCR"}
+	natureMarkers     = []string{"NATURE", "Nature"}
 )
 
 // extractValue tries each marker against the line; returns
@@ -157,6 +179,9 @@ func extractMultilineValue(lines []string, markers []string) []string {
 		if _, ok := extractValue(line, transcriptMarkers); ok {
 			break
 		}
+		if _, ok := extractValue(line, natureMarkers); ok {
+			break
+		}
 		out = append(out, line)
 	}
 	return out
@@ -176,4 +201,46 @@ func cleanInlineMarkers(s string) string {
 		}
 	}
 	return s
+}
+
+// extractNatureJSON strips optional markdown code fences and validates
+// that the NATURE: payload is a JSON object. Returns compact JSON or
+// nil when NONE, empty, or malformed.
+func extractNatureJSON(raw string) json.RawMessage {
+	s := strings.TrimSpace(raw)
+	if s == "" || strings.EqualFold(s, "NONE") {
+		return nil
+	}
+	if strings.HasPrefix(s, "```") {
+		if nl := strings.IndexByte(s, '\n'); nl >= 0 {
+			s = s[nl+1:]
+		} else {
+			s = strings.TrimPrefix(s, "```json")
+			s = strings.TrimPrefix(s, "```")
+		}
+		if idx := strings.LastIndex(s, "```"); idx >= 0 {
+			s = s[:idx]
+		}
+		s = strings.TrimSpace(s)
+	}
+	if !strings.HasPrefix(s, "{") {
+		start := strings.IndexByte(s, '{')
+		end := strings.LastIndexByte(s, '}')
+		if start < 0 || end <= start {
+			return nil
+		}
+		s = s[start : end+1]
+	}
+	if !json.Valid([]byte(s)) {
+		return nil
+	}
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, []byte(s)); err != nil {
+		return nil
+	}
+	out := compact.Bytes()
+	if len(out) == 0 || out[0] != '{' {
+		return nil
+	}
+	return json.RawMessage(out)
 }

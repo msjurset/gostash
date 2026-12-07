@@ -141,7 +141,7 @@ _stash() {
                 '--archived[Only archived items]' \
                 '-l+[Max results]:limit:' \
                 '--limit=[Max results]:limit:' \
-                '--action=[Action on Enter]:action:(open copy-url copy-id edit delete print-id print-json)'
+                '--action=[Action on Enter]:action:(open cook copy-url copy-id edit delete print-id print-json)'
             ;;
         list)
             _arguments \
@@ -239,6 +239,13 @@ _stash() {
                 '*--remove-tag=[Remove tag]:tag:' \
                 '-c+[Collection]:collection:' \
                 '--collection=[Collection]:collection:' \
+                '--location=[Set geolocation as lat,lon]:lat,lon:' \
+                '--clear-location[Remove stored location]' \
+                '--speaker-map=[Speaker ID map as JSON]:json:' \
+                '--metadata=[JSON metadata to merge into item.metadata]:json:' \
+                '--ask-ai[Ask a follow-up question of the AI]' \
+                '--ask-question=[Follow-up question to ask the AI]:question:' \
+                '--unarchive[Restore the item from the archive]' \
                 '1:id:'
             ;;
         import)
